@@ -1,3 +1,5 @@
+import { APP_URLS } from '@shared/config/runtime';
+
 export type PublicFluidPageKey =
   | 'home'
   | 'about'
@@ -295,7 +297,7 @@ export function saveStoredFluidConfig(config: Partial<FluidThemeSystemConfig>): 
 export function buildSyncedUserPortalUrl(
   config: FluidThemeSystemConfig,
   pagePath = '/',
-  userOrigin = 'http://localhost:5173'
+  userOrigin = APP_URLS.user
 ): string {
   const json = JSON.stringify(config);
   const encoded = btoa(unescape(encodeURIComponent(json)));

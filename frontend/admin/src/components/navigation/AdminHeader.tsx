@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Breadcrumbs } from './Breadcrumbs';
 import { useAdminAuthStore } from '../../store/useAdminAuthStore';
 import { useAdminNotificationStore } from '../../store/useAdminNotificationStore';
+import { APP_URLS } from '@shared/config/runtime';
 
 interface AdminHeaderProps {
   onToggleSidebar: () => void;
@@ -64,7 +65,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({ onToggleSidebar }) => 
 
         {/* User Portal Link Quick Switcher */}
         <a
-          href="http://localhost:5173"
+          href={APP_URLS.user}
           target="_blank"
           rel="noopener noreferrer"
           className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-white/25 text-xs font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors"

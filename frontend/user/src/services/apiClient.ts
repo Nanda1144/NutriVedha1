@@ -1,9 +1,17 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
+const LOCAL_API_BASE_URL = 'http://localhost:8080/api/v1';
+const PRODUCTION_API_BASE_URL = 'https://userbackend.nutrivedha.render.app/api/v1';
+
+const BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? PRODUCTION_API_BASE_URL : LOCAL_API_BASE_URL);
 
 export const isMockEnabled = (): boolean => {
-  return import.meta.env.VITE_USE_MOCK === 'true' || !import.meta.env.VITE_API_BASE_URL;
+  const explicit = import.meta.env.VITE_USE_MOCK;
+  if (explicit === 'true') return true;
+  if (explicit === 'false') return false;
+  return !import.meta.env.PROD && !import.meta.env.VITE_API_BASE_URL;
 };
 
 // Create configured Axios instance

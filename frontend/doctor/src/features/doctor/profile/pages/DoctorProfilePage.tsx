@@ -30,6 +30,7 @@ import {
 } from '../../components/DoctorUI';
 import { useDoctorStore } from '../../store/useDoctorStore';
 import { useToastStore } from '@shared';
+import { APP_URLS } from '@shared/config/runtime';
 import { ConsultationMode } from '../../types';
 import { SPECIALIZATIONS, formatCurrency } from '../../services/doctorMockData';
 import { readFileAsDataUrl } from '../../utils';
@@ -438,7 +439,7 @@ export const DoctorProfilePage: React.FC = () => {
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <Button variant="outline" onClick={() => setPreviewOpen(false)}>Close preview</Button>
-              <a href="http://localhost:5173/doctors/doc_001" target="_blank" rel="noopener noreferrer">
+              <a href={`${APP_URLS.user}/doctors/doc_001`} target="_blank" rel="noopener noreferrer">
                 <Button>Open patient-facing listing</Button>
               </a>
             </div>

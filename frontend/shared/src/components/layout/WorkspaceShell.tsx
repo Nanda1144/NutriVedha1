@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../brand/BrandLogo';
+import { APP_URLS } from '../../config/runtime';
 
 export interface WorkspaceNavItem {
   id: string;
@@ -218,7 +219,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   Frontend demo
                 </span>
                 <a
-                  href="http://localhost:5173"
+                  href={APP_URLS.user}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-sm border border-white/25 px-2.5 py-1.5 text-[11px] font-medium text-white/80 hover:bg-white/10 hover:text-white transition-colors"

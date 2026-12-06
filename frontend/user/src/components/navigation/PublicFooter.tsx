@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Sparkles } from 'lucide-react';
-import { BrandLogo } from '@shared';
+import { APP_URLS, BrandLogo } from '@shared';
 import { usePageFluidTheme } from '../fluid/PageFluidTheme';
 
 export const PublicFooter: React.FC = () => {
@@ -69,6 +69,17 @@ export const PublicFooter: React.FC = () => {
                 Preventive Health Platform
               </p>
               NutriVedha provides personalized health intelligence for preventive wellness. It is not an automated medical diagnostic tool. In case of acute or emergency conditions, always seek in-person professional medical evaluation.
+            </div>
+            <div className="mt-4">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-white mb-3">Partner Portals</h4>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-white/70">
+                <a href={APP_URLS.doctor} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Doctor</a>
+                <a href={APP_URLS.nutritionist} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Nutritionist</a>
+                <a href={APP_URLS.trainer} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Trainer</a>
+                <a href={APP_URLS.farmer} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Farmer</a>
+                <a href={APP_URLS.delivery} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Delivery</a>
+                <a href={APP_URLS.admin} target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">Admin</a>
+              </div>
             </div>
           </div>
         </div>
