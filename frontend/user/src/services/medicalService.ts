@@ -14,7 +14,12 @@ export const medicalService = {
     return res.data.data;
   },
 
-  async uploadReport(file: File, reportTitle: string, reportType: MedicalReport['reportType']): Promise<MedicalReport> {
+  async uploadReport(
+    file: File,
+    reportTitle: string,
+    reportType: MedicalReport['reportType'],
+    reportDate?: string,
+  ): Promise<MedicalReport> {
     if (isMockEnabled()) {
       await new Promise((r) => setTimeout(r, 800));
       const newRep: MedicalReport = {
@@ -23,6 +28,7 @@ export const medicalService = {
         reportTitle,
         reportType,
         dateUploaded: new Date().toISOString().split('T')[0],
+        reportDate,
         fileSizeBytes: file.size,
         fileName: file.name,
         isEncrypted: true,
@@ -38,6 +44,7 @@ export const medicalService = {
     payload.append('file', file);
     payload.append('reportTitle', reportTitle);
     payload.append('reportType', reportType);
+    if (reportDate) payload.append('reportDate', reportDate);
 
     const res = await apiClient.post<{ data: MedicalReport }>('/medical/reports/upload', payload, {
       headers: { 'Content-Type': 'multipart/form-data' },

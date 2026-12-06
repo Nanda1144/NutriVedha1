@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Mail, Phone, MapPin, Send, CheckCircle2 } from 'lucide-react';
-import { Input } from '../components/common/Input';
-import { Button } from '../components/common/Button';
-import { Card } from '../components/common/Card';
+import { Input } from '@shared';
+import { Button } from '@shared';
+import { Card } from '@shared';
 
 export const Contact: React.FC = () => {
   const [formData, setFormData] = useState({

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Leaf, Lock, Mail, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
-import { Input } from '../components/common/Input';
-import { Button } from '../components/common/Button';
-import { Card } from '../components/common/Card';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Lock, Mail, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { BrandLogo, Input } from '@shared';
+import { Button } from '@shared';
+import { Card } from '@shared';
 import { useAuthStore } from '../store/useAuthStore';
 
 export const Login: React.FC = () => {
@@ -14,6 +14,7 @@ export const Login: React.FC = () => {
   const [otpSent, setOtpSent] = useState(false);
 
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, isLoading, error, clearError } = useAuthStore();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -26,7 +27,8 @@ export const Login: React.FC = () => {
         otp: useOtp ? '881920' : undefined,
         rememberMe,
       });
-      navigate('/dashboard');
+      const redirectTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
+      navigate(redirectTo || '/dashboard', { replace: true });
     } catch {
       // Error handled by store
     }
@@ -36,12 +38,10 @@ export const Login: React.FC = () => {
     <div className="min-h-[80vh] flex items-center justify-center px-4 sm:px-6 lg:px-8 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-forest-dark via-forest to-teal text-white flex items-center justify-center mx-auto shadow-earth-md ring-1 ring-mint/30">
-            <Leaf className="w-6 h-6 text-mint-light" />
-          </div>
-          <h1 className="text-2xl font-serif font-bold text-charcoal">Sign In to NutriVedha</h1>
-          <p className="text-xs text-warm-brown">
-            Access your personalized Ayurvedic health dashboard & encrypted records.
+          <BrandLogo className="h-14 w-14 mx-auto" />
+          <h1 className="text-2xl font-display font-semibold text-ink">Sign in to NutriVedha</h1>
+          <p className="text-sm text-ink-muted">
+            Access your personalised health dashboard and secure records.
           </p>
         </div>
 
@@ -122,20 +122,30 @@ export const Login: React.FC = () => {
                 <span>Remember session</span>
               </label>
 
-              <a href="#forgot" onClick={(e) => { e.preventDefault(); alert('Password reset verification link has been dispatched to your email.'); }} className="text-forest hover:underline font-medium">
+              <Link to="/forgot-password" className="text-forest hover:underline font-medium">
                 Forgot password?
-              </a>
+              </Link>
             </div>
 
             <Button type="submit" size="lg" isLoading={isLoading} className="w-full mt-2" rightIcon={<ArrowRight className="w-4 h-4" />}>
-              Initialize Session
+              Sign In
             </Button>
           </form>
 
-          <div className="pt-4 border-t border-soft-beige text-center text-xs text-warm-brown">
+          <div className="pt-4 border-t border-surface-border text-center text-xs text-ink-muted">
             Don't have an account yet?{' '}
             <Link to="/signup" className="text-forest font-semibold hover:underline">
-              Create free patient account
+              Create a free account
+            </Link>
+          </div>
+
+          <div className="rounded-xl border border-surface-border bg-surface-base px-3 py-2.5 text-center text-[11px] text-ink-muted">
+            <Link to="/doctor" className="text-forest font-semibold hover:underline">
+              Open Doctor Dashboard
+            </Link>
+            <span className="mx-1.5 text-surface-border">·</span>
+            <Link to="/doctor/register" className="text-forest font-semibold hover:underline">
+              Register as a doctor
             </Link>
           </div>
         </Card>

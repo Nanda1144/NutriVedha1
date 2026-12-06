@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --nv-primary: #174d3a;
+  --nv-primary-strong: #286b50;
+  --nv-primary-soft: #e7efe8;
+  --nv-bg: #f0f3ec;
+  --nv-scrollbar: #c7d4c8;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-surface-base text-ink text-base min-h-screen flex flex-col font-sans antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply font-display text-ink tracking-tight font-semibold;
+  }
+
+  ::selection {
+    background-color: var(--nv-primary-soft);
+    color: var(--nv-primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--nv-bg);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--nv-scrollbar);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nv-primary-strong);
+}
+
+.earth-card {
+  background-color: #ffffff;
+  border: 1px solid #e4e8df;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(32, 40, 32, 0.04);
+}
+
+.earth-card-hover {
+  transition: box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, transform 0.2s ease;
+}
+.earth-card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(23, 77, 58, 0.08);
+  border-color: var(--nv-primary-soft);
+}
+
+.text-gradient-brand {
+  color: var(--nv-primary);
+}
+
+.divider-subtle {
+  height: 1px;
+  background-color: #e4e8df;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--nv-primary-strong);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  color: #202820;
+  border-radius: 8px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #7a857b;
+}
+
+@keyframes nv-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -1,9 +1,9 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, ShieldCheck } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { EmptyState } from '../components/common/EmptyState';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { EmptyState } from '@shared';
 import { useCartStore } from '../store/useCartStore';
 
 export const Cart: React.FC = () => {

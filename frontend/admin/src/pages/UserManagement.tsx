@@ -422,7 +422,7 @@ export const UserManagement: React.FC = () => {
           maxWidth="md"
         >
           <div className="space-y-4 text-xs">
-            <div className="p-3 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[#B45309] space-y-1">
+            <div className="p-3 rounded-lg bg-state-warning/10 border border-state-warning/30 text-state-warning space-y-1">
               <p className="font-semibold">Patient Privacy Rights Review</p>
               <p className="text-[11px] leading-relaxed">
                 User requested deletion under personal data protection guidelines. Healthcare diagnostic logs must observe a statutory cooling retention period before cryptographic pseudonymization.

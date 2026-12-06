@@ -10,14 +10,21 @@ import {
   Plus,
   Save
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Input } from '../components/common/Input';
-import { Select } from '../components/common/Select';
-import { Button } from '../components/common/Button';
-import { Modal } from '../components/common/Modal';
+import { Card } from '@shared';
+import { Input } from '@shared';
+import { Select } from '@shared';
+import { Button } from '@shared';
+import { Modal } from '@shared';
 import { useAuthStore } from '../store/useAuthStore';
+import { useToastStore } from '@shared';
 import { userService } from '../services/userService';
 import { UserProfile, UserAddress, UserPreferences } from '../types';
+
+const parseList = (value: string) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 export const Profile: React.FC = () => {
   const { user, updateUser } = useAuthStore();
@@ -27,7 +34,14 @@ export const Profile: React.FC = () => {
   const [addresses, setAddresses] = useState<UserAddress[]>([]);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPrefSaving, setIsPrefSaving] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [allergyInput, setAllergyInput] = useState('');
+  const [conditionInput, setConditionInput] = useState('');
+  const [goalInput, setGoalInput] = useState('');
+  const pushToast = useToastStore((s) => s.push);
 
   // Address Modal State
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
@@ -54,6 +68,33 @@ export const Profile: React.FC = () => {
     setProfile(p);
     setAddresses(a);
     setPreferences(pref);
+    setAllergyInput((pref.allergies || []).join(', '));
+    setConditionInput((pref.chronicConditions || []).join(', '));
+    setGoalInput((pref.healthGoals || []).join(', '));
+  };
+
+  const handlePreferencesSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!preferences) return;
+    setIsPrefSaving(true);
+    try {
+      const saved = await userService.updatePreferences({
+        ...preferences,
+        allergies: parseList(allergyInput),
+        chronicConditions: parseList(conditionInput),
+        healthGoals: parseList(goalInput),
+      });
+      setPreferences(saved);
+      pushToast({
+        variant: 'success',
+        title: 'Preferences saved',
+        message: 'Your dietary preferences, allergies, conditions and goals were updated.',
+      });
+    } catch {
+      pushToast({ variant: 'error', title: 'Could not save', message: 'Please try again in a moment.' });
+    } finally {
+      setIsPrefSaving(false);
+    }
   };
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
@@ -95,13 +136,17 @@ export const Profile: React.FC = () => {
 
   const handleExportData = async () => {
     const res = await userService.requestDataExport();
-    alert(res.message);
+    pushToast({ variant: 'info', title: 'Export requested', message: res.message });
   };
 
   const handleDeleteAccount = async () => {
-    if (confirm('Are you certain you wish to request account deletion? All encrypted health records will be permanently purged after 14 days.')) {
+    setIsDeleting(true);
+    try {
       const res = await userService.requestAccountDeletion();
-      alert(res.message);
+      pushToast({ variant: 'warning', title: 'Deletion requested', message: res.message });
+      setIsDeleteOpen(false);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -257,47 +302,81 @@ export const Profile: React.FC = () => {
 
       {/* Tab 3: Preferences */}
       {activeTab === 'preferences' && preferences && (
-        <Card className="p-6 space-y-5">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-charcoal">Dietary & Notification Settings</h3>
-          <div className="space-y-4 text-xs">
-            <div className="space-y-2">
-              <label className="font-semibold text-charcoal block">Dietary Lifestyle</label>
-              <select
-                value={preferences.dietaryPreference}
-                onChange={(e) => setPreferences({ ...preferences, dietaryPreference: e.target.value as any })}
-                className="w-full sm:w-80 rounded-xl border border-soft-beige p-2 text-xs bg-white"
-              >
-                <option value="Vegetarian">Vegetarian (Strict)</option>
-                <option value="Vegan">Vegan (Plant-Based)</option>
-                <option value="Sattvic">Sattvic (No Onion / Garlic)</option>
-                <option value="Ayurvedic-Balanced">Ayurvedic-Balanced</option>
-              </select>
+        <form onSubmit={handlePreferencesSubmit}>
+          <Card className="p-6 space-y-5">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-charcoal">Dietary & Notification Settings</h3>
+            <div className="space-y-4 text-xs">
+              <div className="space-y-2">
+                <label className="font-semibold text-charcoal block">Dietary Lifestyle</label>
+                <select
+                  value={preferences.dietaryPreference}
+                  onChange={(e) => setPreferences({ ...preferences, dietaryPreference: e.target.value as any })}
+                  className="w-full sm:w-80 rounded-xl border border-soft-beige p-2 text-xs bg-white"
+                >
+                  <option value="Vegetarian">Vegetarian (Strict)</option>
+                  <option value="Vegan">Vegan (Plant-Based)</option>
+                  <option value="Sattvic">Sattvic (No Onion / Garlic)</option>
+                  <option value="Ayurvedic-Balanced">Ayurvedic-Balanced</option>
+                  <option value="Non-Vegetarian">Non-Vegetarian</option>
+                </select>
+              </div>
+
+              <div className="space-y-3 pt-3 border-t border-soft-beige">
+                <p className="font-semibold text-charcoal">Health Details</p>
+                <Input
+                  label="Allergies (comma separated)"
+                  value={allergyInput}
+                  onChange={(e) => setAllergyInput(e.target.value)}
+                  placeholder="e.g. Peanuts, Lactose, Gluten"
+                  helperText="Used to flag unsafe foods and recipes across the portal."
+                />
+                <Input
+                  label="Chronic Conditions (comma separated)"
+                  value={conditionInput}
+                  onChange={(e) => setConditionInput(e.target.value)}
+                  placeholder="e.g. Acidity, Seasonal Rhinitis"
+                  helperText="Shared with doctors only when clinical data sharing is enabled."
+                />
+                <Input
+                  label="Health Goals (comma separated)"
+                  value={goalInput}
+                  onChange={(e) => setGoalInput(e.target.value)}
+                  placeholder="e.g. Improve Digestion, Weight Balance, Stress Management"
+                  helperText="Drives diet, yoga and AI recommendation targeting."
+                />
+              </div>
+
+              <div className="space-y-3 pt-3 border-t border-soft-beige">
+                <p className="font-semibold text-charcoal">Communication Channels</p>
+                <label className="flex items-center gap-2 cursor-pointer text-warm-brown">
+                  <input
+                    type="checkbox"
+                    checked={preferences.emailNotifications}
+                    onChange={(e) => setPreferences({ ...preferences, emailNotifications: e.target.checked })}
+                    className="rounded border-soft-beige text-forest focus:ring-forest"
+                  />
+                  <span>Receive email order milestones & appointment confirmations</span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer text-warm-brown">
+                  <input
+                    type="checkbox"
+                    checked={preferences.pushNotifications}
+                    onChange={(e) => setPreferences({ ...preferences, pushNotifications: e.target.checked })}
+                    className="rounded border-soft-beige text-forest focus:ring-forest"
+                  />
+                  <span>Daily Ritucharya Ayurvedic health alerts</span>
+                </label>
+              </div>
             </div>
 
-            <div className="space-y-3 pt-3 border-t border-soft-beige">
-              <p className="font-semibold text-charcoal">Communication Channels</p>
-              <label className="flex items-center gap-2 cursor-pointer text-warm-brown">
-                <input
-                  type="checkbox"
-                  checked={preferences.emailNotifications}
-                  onChange={(e) => setPreferences({ ...preferences, emailNotifications: e.target.checked })}
-                  className="rounded border-soft-beige text-forest focus:ring-forest"
-                />
-                <span>Receive email order milestones & appointment confirmations</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer text-warm-brown">
-                <input
-                  type="checkbox"
-                  checked={preferences.pushNotifications}
-                  onChange={(e) => setPreferences({ ...preferences, pushNotifications: e.target.checked })}
-                  className="rounded border-soft-beige text-forest focus:ring-forest"
-                />
-                <span>Daily Ritucharya Ayurvedic health alerts</span>
-              </label>
+            <div className="pt-2 flex justify-end border-t border-soft-beige">
+              <Button type="submit" size="md" isLoading={isPrefSaving} leftIcon={<Save className="w-4 h-4" />}>
+                Save Preferences
+              </Button>
             </div>
-          </div>
-        </Card>
+          </Card>
+        </form>
       )}
 
       {/* Tab 4: Security & Rights */}
@@ -314,7 +393,7 @@ export const Profile: React.FC = () => {
             <Button variant="outline" size="sm" onClick={handleExportData} leftIcon={<Download className="w-4 h-4" />}>
               Request Data Export Package
             </Button>
-            <Button variant="danger" size="sm" onClick={handleDeleteAccount} leftIcon={<Trash2 className="w-4 h-4" />}>
+            <Button variant="danger" size="sm" onClick={() => setIsDeleteOpen(true)} leftIcon={<Trash2 className="w-4 h-4" />}>
               Request Account Deletion
             </Button>
           </div>
@@ -361,6 +440,26 @@ export const Profile: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Account Deletion Confirmation Modal */}
+      <Modal isOpen={isDeleteOpen} onClose={() => setIsDeleteOpen(false)} title="Request account deletion" maxWidth="sm">
+        <div className="space-y-4">
+          <div className="p-3 rounded-xl bg-state-error/10 border border-state-error/20">
+            <p className="text-xs text-ink leading-relaxed">
+              All encrypted health records, appointments and order history will be permanently purged after a 14-day
+              recovery grace period. You can cancel the request during this window.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t border-soft-beige">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setIsDeleteOpen(false)}>
+              Keep my account
+            </Button>
+            <Button type="button" variant="danger" size="sm" isLoading={isDeleting} onClick={handleDeleteAccount}>
+              Confirm deletion request
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Leaf, ShieldCheck, Heart, Sparkles, Sprout, BrainCircuit } from 'lucide-react';
-import { Card } from '../components/common/Card';
+import { Card } from '@shared';
 
 export const About: React.FC = () => {
   return (
@@ -68,7 +68,7 @@ export const About: React.FC = () => {
       </section>
 
       {/* Technology & Social Impact */}
-      <section className="earth-card p-8 bg-cream/30 space-y-6">
+      <section className="earth-card p-8 bg-white/95 space-y-6">
         <h2 className="text-xl font-serif font-bold text-charcoal">Technology & Ethical Commitments</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs text-warm-brown leading-relaxed">
           <div className="flex gap-3">

@@ -1,22 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import {
   FileText,
-  Upload,
   Download,
   Trash2,
   ShieldCheck,
   Search,
-  Filter,
+  Eye,
   Lock,
   Plus
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
-import { Modal } from '../components/common/Modal';
-import { Input } from '../components/common/Input';
-import { Select } from '../components/common/Select';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
+import { Modal } from '@shared';
+import { Input } from '@shared';
+import { Select } from '@shared';
 import { medicalService } from '../services/medicalService';
+import { useToastStore } from '@shared';
 import { MedicalReport } from '../types';
 
 export const HealthReports: React.FC = () => {
@@ -27,7 +27,13 @@ export const HealthReports: React.FC = () => {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [reportTitle, setReportTitle] = useState('');
   const [reportType, setReportType] = useState<MedicalReport['reportType']>('Blood Test');
+  const [reportDate, setReportDate] = useState(new Date().toISOString().split('T')[0]);
   const [isUploading, setIsUploading] = useState(false);
+  const [selectedReport, setSelectedReport] = useState<MedicalReport | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MedicalReport | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const pushToast = useToastStore((s) => s.push);
 
   useEffect(() => {
     loadReports();
@@ -43,20 +49,40 @@ export const HealthReports: React.FC = () => {
     if (!uploadFile || !reportTitle.trim()) return;
     setIsUploading(true);
     try {
-      const created = await medicalService.uploadReport(uploadFile, reportTitle, reportType);
+      const created = await medicalService.uploadReport(uploadFile, reportTitle, reportType, reportDate);
       setReports([created, ...reports]);
       setIsUploadOpen(false);
       setReportTitle('');
       setUploadFile(null);
+      setReportDate(new Date().toISOString().split('T')[0]);
+      pushToast({
+        variant: 'success',
+        title: 'Report encrypted & uploaded',
+        message: `${created.reportTitle} is now stored in your secure vault.`,
+      });
+    } catch {
+      pushToast({
+        variant: 'error',
+        title: 'Upload failed',
+        message: 'The document could not be encrypted. Please try again.',
+      });
     } finally {
       setIsUploading(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Permanently delete this encrypted clinical record?')) {
-      await medicalService.deleteReport(id);
-      setReports(reports.filter((r) => r.id !== id));
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      await medicalService.deleteReport(deleteTarget.id);
+      setReports((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      pushToast({ variant: 'info', title: 'Report deleted', message: 'The encrypted record has been removed from your vault.' });
+      setDeleteTarget(null);
+    } catch {
+      pushToast({ variant: 'error', title: 'Delete failed', message: 'Please try again in a moment.' });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -130,7 +156,9 @@ export const HealthReports: React.FC = () => {
               <div className="space-y-1.5 flex-1">
                 <div className="flex items-center gap-2">
                   <Badge variant="forest" size="sm">{report.reportType}</Badge>
-                  <span className="text-[11px] text-warm-brown">{report.dateUploaded}</span>
+                  <span className="text-[11px] text-warm-brown">
+                    Report date: {report.reportDate || report.dateUploaded}
+                  </span>
                   <div className="flex items-center gap-1 text-[10px] text-olive font-medium">
                     <ShieldCheck className="w-3 h-3 text-forest" />
                     <span>Verified Encrypted</span>
@@ -150,11 +178,14 @@ export const HealthReports: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <Button size="sm" variant="ghost" onClick={() => setSelectedReport(report)} leftIcon={<Eye className="w-3.5 h-3.5" />}>
+                  Preview
+                </Button>
                 <Button size="sm" variant="outline" onClick={() => handleDownload(report.id)} leftIcon={<Download className="w-3.5 h-3.5" />}>
                   Decrypt & Download
                 </Button>
                 <button
-                  onClick={() => handleDelete(report.id)}
+                  onClick={() => setDeleteTarget(report)}
                   className="p-2 text-warm-brown hover:text-state-error hover:bg-state-error/10 rounded-lg transition-colors"
                   title="Delete record"
                 >
@@ -189,6 +220,14 @@ export const HealthReports: React.FC = () => {
             ]}
           />
 
+          <Input
+            label="Report Date"
+            type="date"
+            required
+            value={reportDate}
+            onChange={(e) => setReportDate(e.target.value)}
+          />
+
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-charcoal uppercase tracking-wider">Select Document</label>
             <input
@@ -212,6 +251,88 @@ export const HealthReports: React.FC = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Report Preview Modal */}
+      {selectedReport && (
+        <Modal
+          isOpen={!!selectedReport}
+          onClose={() => setSelectedReport(null)}
+          title={selectedReport.reportTitle}
+          description={`${selectedReport.reportType} • ${selectedReport.reportDate || selectedReport.dateUploaded}`}
+          maxWidth="lg"
+        >
+          <div className="space-y-4 text-xs text-charcoal">
+            <div className="p-4 bg-cream border border-soft-beige rounded-xl space-y-2">
+              <div className="flex items-center gap-2 text-olive font-semibold">
+                <ShieldCheck className="w-4 h-4 text-forest" />
+                <span>Decrypted preview (integrity verified)</span>
+              </div>
+              <p className="text-warm-brown leading-relaxed italic">
+                "{selectedReport.previewSnippet || 'No preview excerpt available for this record.'}"
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="p-3 bg-ivory rounded-xl border border-soft-beige">
+                <span className="text-[10px] font-bold uppercase text-warm-brown block">File Name</span>
+                <span className="font-semibold text-forest break-all">{selectedReport.fileName}</span>
+              </div>
+              <div className="p-3 bg-ivory rounded-xl border border-soft-beige">
+                <span className="text-[10px] font-bold uppercase text-warm-brown block">Encryption</span>
+                <span className="font-semibold text-forest">{selectedReport.encryptionAlgorithm}</span>
+              </div>
+              <div className="p-3 bg-ivory rounded-xl border border-soft-beige">
+                <span className="text-[10px] font-bold uppercase text-warm-brown block">Uploaded On</span>
+                <span className="font-semibold text-forest">{selectedReport.dateUploaded}</span>
+              </div>
+              <div className="p-3 bg-ivory rounded-xl border border-soft-beige">
+                <span className="text-[10px] font-bold uppercase text-warm-brown block">File Size</span>
+                <span className="font-semibold text-forest">{Math.max(1, Math.round(selectedReport.fileSizeBytes / 1024))} KB</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {selectedReport.tags.map((t) => (
+                <span key={t} className="px-2 py-0.5 rounded-md bg-cream text-[10px] text-warm-brown">#{t}</span>
+              ))}
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2 border-t border-soft-beige">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedReport(null)}>
+                Close
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleDownload(selectedReport.id)}
+                leftIcon={<Download className="w-3.5 h-3.5" />}
+              >
+                Decrypt & Download
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      <Modal isOpen={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Delete medical report" maxWidth="sm">
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-xs text-warm-brown leading-relaxed">
+              This will permanently remove <span className="font-semibold text-charcoal">{deleteTarget.reportTitle}</span> from
+              your encrypted vault. This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-soft-beige">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDeleteTarget(null)}>
+                Keep record
+              </Button>
+              <Button type="button" variant="danger" size="sm" isLoading={isDeleting} onClick={handleDelete}>
+                Delete permanently
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

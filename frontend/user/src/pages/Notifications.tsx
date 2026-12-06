@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Bell, CheckCircle2, ShieldCheck, Calendar, PackageCheck, AlertTriangle } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle2 } from 'lucide-react';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
 import { useNotificationStore } from '../store/useNotificationStore';
-import { NotificationItem } from '../types';
 
 export const Notifications: React.FC = () => {
+  const navigate = useNavigate();
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotificationStore();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
@@ -53,12 +54,26 @@ export const Notifications: React.FC = () => {
             No notifications in this category.
           </div>
         ) : (
-          filtered.map((item) => (
+           filtered.map((item) => {
+            const openNotification = () => {
+              if (!item.isRead) markAsRead(item.id);
+              if (item.linkRoute) navigate(item.linkRoute);
+            };
+            return (
             <Card
               key={item.id}
+              onClick={item.linkRoute ? openNotification : undefined}
+              role={item.linkRoute ? 'button' : undefined}
+              tabIndex={item.linkRoute ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (item.linkRoute && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  openNotification();
+                }
+              }}
               className={`p-4 flex items-start justify-between gap-4 transition-colors ${
-                item.isRead ? 'bg-white opacity-85' : 'bg-cream/40 border-forest/30'
-              }`}
+                item.linkRoute ? 'cursor-pointer hover:border-mint' : ''
+              } ${item.isRead ? 'bg-white opacity-85' : 'bg-cream/40 border-forest/30'}`}
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
@@ -78,14 +93,18 @@ export const Notifications: React.FC = () => {
 
               {!item.isRead && (
                 <button
-                  onClick={() => markAsRead(item.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    markAsRead(item.id);
+                  }}
                   className="text-xs text-forest font-semibold hover:underline shrink-0"
                 >
                   Mark read
                 </button>
               )}
             </Card>
-          ))
+            );
+          })
         )}
       </div>
     </div>

@@ -7,78 +7,83 @@ export default {
   theme: {
     extend: {
       colors: {
-        // ── Admin Dashboard — legacy palette ──────────────────────────────
-        // Emerald primary, indigo accent, red error, white cards.
-        // Primary / brand
+        // ── NutriVedha shared healthcare palette ───────────────────────────
         forest: {
-          DEFAULT: '#10B981', // Emerald primary (legacy toast/primary)
-          hover: '#059669', // Emerald 600
-          dark: '#047857', // Emerald 700
-          light: '#34D399', // Emerald 400
+          DEFAULT: '#174D3A', // Primary deep green
+          hover: '#123F2F',
+          dark: '#0F3527',
+          light: '#286B50',
         },
         teal: {
-          DEFAULT: '#6366F1', // Indigo accent (rgba(99,102,241))
-          hover: '#4F46E5', // Indigo 600
-          light: '#818CF8', // Indigo 400
+          DEFAULT: '#286B50', // Secondary green
+          hover: '#1F553F',
+          light: '#3A7D60',
+          soft: '#E7EFE8',
         },
         mint: {
-          DEFAULT: '#34D399', // Emerald 400 accent
-          light: '#6EE7B7', // Emerald 300
-          soft: '#D1FAE5', // Emerald 100
+          DEFAULT: '#75A987', // Accent sage
+          light: '#93BE9F',
+          soft: '#E9F1EA',
         },
 
-        // Semantic surface + text tokens
         surface: {
-          base: '#F8FAFC', // Main Background (slate 50)
-          card: '#FFFFFF', // Card Background
-          highlight: '#ECFDF5', // Highlight Background (emerald 50)
-          border: '#E2E8F0', // Border (slate 200)
+          base: '#F0F3EC',      // Page background (soft surface)
+          card: '#FFFFFF',      // Card background
+          highlight: '#E7EFE8', // Highlight background
+          hover: '#E7EFE8',     // Hover background
+          border: '#E4E8DF',    // Hairline border
         },
         ink: {
-          DEFAULT: '#0F172A', // Primary Text (slate 900)
-          muted: '#64748B', // Secondary Text (slate 500)
+          DEFAULT: '#202820',   // Primary text
+          muted: '#566157',     // Secondary text
         },
 
-        // Status
         state: {
-          success: '#10B981', // Emerald 500
-          warning: '#F59E0B', // Amber 500
-          error: '#EF4444', // Red 500 (legacy error)
+          success: '#2E7D5B',
+          warning: '#C98A2E',
+          error: '#C0554F',
         },
 
-        // Data-visualisation palette
         chart: {
-          forest: '#10B981',
-          teal: '#6366F1',
-          mint: '#34D399',
-          blue: '#0EA5E9',
-          orange: '#F59E0B',
+          forest: '#174D3A',
+          teal: '#286B50',
+          mint: '#75A987',
+          blue: '#3A8299',
+          orange: '#C98A2E',
         },
 
-        // ── Legacy aliases mapped onto the new palette ────────────────────
-        // Keeps every existing page/component consistent without rewrites.
-        ivory: '#F8FAFC',
-        cream: '#ECFDF5',
-        'soft-beige': '#E2E8F0',
-        sand: '#34D399',
-        sage: '#6EE7B7',
-        olive: '#6366F1',
-        'warm-brown': '#64748B',
-        charcoal: '#0F172A',
+        // Legacy compatibility mappings (old admin class names resolve to the
+        // new palette so existing screens retheme automatically).
+        ivory: '#F7F5ED',
+        cream: '#F7F5ED',
+        'soft-beige': '#E4E8DF',
+        sand: '#D8D3C2',
+        sage: '#75A987',
+        olive: '#286B50',
+        'warm-brown': '#566157',
+        charcoal: '#202820',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
-        // Legacy `font-serif` headings now use the premium modern display face.
         serif: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
-        card: '14px',
+        none: '0px',
+        xs: '4px',
+        sm: '6px',
+        DEFAULT: '8px',
+        md: '8px',
+        lg: '12px',
+        xl: '12px',
+        '2xl': '16px',
+        '3xl': '20px',
+        card: '12px',
       },
       boxShadow: {
-        'earth-sm': '0 1px 2px rgba(15, 23, 42, 0.05)',
-        'earth-md': '0 6px 16px rgba(16, 185, 129, 0.08)',
-        'earth-lg': '0 14px 34px rgba(16, 185, 129, 0.12)',
+        'earth-sm': '0 1px 3px rgba(32, 40, 32, 0.05)',
+        'earth-md': '0 6px 16px rgba(23, 77, 58, 0.07)',
+        'earth-lg': '0 12px 32px rgba(23, 77, 58, 0.10)',
       },
     },
   },

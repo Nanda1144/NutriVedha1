@@ -11,14 +11,21 @@ import {
   X,
   ArrowRight
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
-import { Modal } from '../components/common/Modal';
-import { Input } from '../components/common/Input';
-import { Select } from '../components/common/Select';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
+import { Modal } from '@shared';
+import { Input } from '@shared';
+import { Select } from '@shared';
 import { telemedicineService } from '../services/telemedicineService';
+import { useToastStore } from '@shared';
 import { Doctor, Appointment } from '../types';
+
+const isoDate = (offsetDays: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+};
 
 export const Telemedicine: React.FC = () => {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -29,12 +36,13 @@ export const Telemedicine: React.FC = () => {
 
   // Booking Modal State
   const [bookingDoctor, setBookingDoctor] = useState<Doctor | null>(null);
-  const [bookingDate, setBookingDate] = useState('2026-11-26');
+  const [bookingDate, setBookingDate] = useState(isoDate(2));
   const [bookingSlot, setBookingSlot] = useState('');
   const [bookingMode, setBookingMode] = useState<Appointment['consultationMode']>('Video Consultation');
   const [bookingNotes, setBookingNotes] = useState('');
   const [isBooking, setIsBooking] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
+  const pushToast = useToastStore((s) => s.push);
 
   const specializations = [
     'All Specializations',
@@ -79,10 +87,14 @@ export const Telemedicine: React.FC = () => {
   };
 
   const handleCancelAppointment = async (id: string) => {
-    if (confirm('Are you sure you wish to cancel this scheduled consultation?')) {
-      await telemedicineService.cancelAppointment(id);
-      setAppointments(appointments.map((a) => (a.id === id ? { ...a, status: 'Cancelled' as const } : a)));
-    }
+    const target = appointments.find((a) => a.id === id);
+    await telemedicineService.cancelAppointment(id);
+    setAppointments(appointments.map((a) => (a.id === id ? { ...a, status: 'Cancelled' as const } : a)));
+    pushToast({
+      variant: 'info',
+      title: 'Consultation cancelled',
+      message: target ? `${target.doctorName} · ${target.date}` : 'The appointment has been cancelled.',
+    });
   };
 
   return (
@@ -151,6 +163,26 @@ export const Telemedicine: React.FC = () => {
               </div>
             </div>
           </Card>
+
+          {doctors.length === 0 && (
+            <Card className="p-10 text-center space-y-3 bg-white">
+              <Stethoscope className="w-10 h-10 text-warm-brown/50 mx-auto" />
+              <div>
+                <p className="text-sm font-semibold text-charcoal">No physicians match your search</p>
+                <p className="text-xs text-warm-brown mt-1">Try a different name or clear the specialization filter.</p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedSpecialization('All Specializations');
+                }}
+              >
+                Reset filters
+              </Button>
+            </Card>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {doctors.map((doc) => (
@@ -269,6 +301,7 @@ export const Telemedicine: React.FC = () => {
               label="Select Consultation Date"
               type="date"
               required
+              min={isoDate(0)}
               value={bookingDate}
               onChange={(e) => setBookingDate(e.target.value)}
             />

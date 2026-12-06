@@ -7,8 +7,8 @@ import {
   Trash2,
   AlertCircle
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
+import { Card } from '@shared';
+import { Button } from '@shared';
 import { ChatMessage } from '../types';
 
 export const AiAssistant: React.FC = () => {

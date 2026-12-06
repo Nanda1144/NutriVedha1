@@ -6,14 +6,18 @@ import {
   Star,
   ShieldCheck,
   Check,
-  Filter
+  Filter,
+  Leaf,
+  Minus,
+  Plus,
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
-import { Modal } from '../components/common/Modal';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
+import { Modal } from '@shared';
 import { marketplaceService } from '../services/marketplaceService';
 import { useCartStore } from '../store/useCartStore';
+import { useToastStore } from '@shared';
 import { Product, ProductCategory } from '../types';
 
 export const Marketplace: React.FC = () => {
@@ -23,12 +27,28 @@ export const Marketplace: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSort, setSelectedSort] = useState('default');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [quantity, setQuantity] = useState(1);
 
   const { addItem, items } = useCartStore();
+  const pushToast = useToastStore((s) => s.push);
 
   useEffect(() => {
     loadCatalog();
   }, [selectedCategory, searchQuery, selectedSort]);
+
+  useEffect(() => {
+    setQuantity(1);
+  }, [selectedProduct]);
+
+  const handleAddToCart = (product: Product, qty: number, closeModal = false) => {
+    addItem(product, qty);
+    pushToast({
+      variant: 'success',
+      title: 'Added to cart',
+      message: `${qty} × ${product.title} (₹${product.priceINR * qty})`,
+    });
+    if (closeModal) setSelectedProduct(null);
+  };
 
   const loadCatalog = async () => {
     const [cats, prods] = await Promise.all([
@@ -155,7 +175,7 @@ export const Marketplace: React.FC = () => {
                   <Button
                     size="sm"
                     variant={inCart ? 'secondary' : 'primary'}
-                    onClick={() => addItem(p, 1)}
+                    onClick={() => handleAddToCart(p, 1)}
                     leftIcon={inCart ? <Check className="w-3.5 h-3.5" /> : <ShoppingCart className="w-3.5 h-3.5" />}
                   >
                     {inCart ? 'Added' : 'Add to Cart'}
@@ -183,17 +203,66 @@ export const Marketplace: React.FC = () => {
               <p><span className="font-semibold">Cultivator Collective:</span> {selectedProduct.farmerName}</p>
               <p><span className="font-semibold">Dosha Affinity:</span> {selectedProduct.doshaRecommendation.join(', ')}</p>
               <p><span className="font-semibold">Harvest Batch:</span> {selectedProduct.harvestDate}</p>
+              <p>
+                <span className="font-semibold">Availability:</span>{' '}
+                {selectedProduct.isAvailable && selectedProduct.stockQuantity > 0
+                  ? `${selectedProduct.stockQuantity} units in stock`
+                  : 'Out of stock'}
+              </p>
             </div>
-            <div className="pt-2 flex justify-between items-center border-t border-soft-beige">
-              <span className="text-xl font-serif font-bold text-forest">₹{selectedProduct.priceINR}</span>
+
+            {selectedProduct.ingredients.length > 0 && (
+              <div className="space-y-1.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-charcoal flex items-center gap-1.5">
+                  <Leaf className="w-3.5 h-3.5 text-teal" /> Ingredients
+                </h4>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedProduct.ingredients.map((ing) => (
+                    <span
+                      key={ing}
+                      className="px-2 py-1 rounded-lg bg-surface-highlight border border-surface-border text-[11px] text-ink-muted"
+                    >
+                      {ing}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-3 justify-between border-t border-soft-beige">
+              <div className="flex items-center gap-3">
+                <div className="flex items-center rounded-lg border border-soft-beige overflow-hidden">
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    className="p-2 text-charcoal hover:bg-cream disabled:opacity-40"
+                    disabled={quantity <= 1}
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="px-3 text-xs font-bold text-charcoal min-w-[2rem] text-center">{quantity}</span>
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    onClick={() => setQuantity((q) => Math.min(selectedProduct.stockQuantity || 99, q + 1))}
+                    className="p-2 text-charcoal hover:bg-cream disabled:opacity-40"
+                    disabled={quantity >= (selectedProduct.stockQuantity || 99)}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <span className="text-xl font-serif font-bold text-forest">
+                  ₹{selectedProduct.priceINR * quantity}
+                </span>
+              </div>
               <Button
                 size="sm"
-                onClick={() => {
-                  addItem(selectedProduct, 1);
-                  setSelectedProduct(null);
-                }}
+                disabled={!selectedProduct.isAvailable || selectedProduct.stockQuantity <= 0}
+                onClick={() => handleAddToCart(selectedProduct, quantity, true)}
+                leftIcon={<ShoppingCart className="w-3.5 h-3.5" />}
               >
-                Add to Cart
+                Add {quantity > 1 ? `${quantity} ` : ''}to Cart
               </Button>
             </div>
           </div>

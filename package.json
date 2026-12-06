@@ -6,6 +6,11 @@
   "workspaces": [
     "frontend/user",
     "frontend/admin",
+    "frontend/doctor",
+    "frontend/nutritionist",
+    "frontend/trainer",
+    "frontend/farmer",
+    "frontend/delivery",
     "backend",
     "backend/gateway",
     "backend/shared",
@@ -13,15 +18,28 @@
     "backend/services/*"
   ],
   "scripts": {
+    "dev": "npm run dev:all",
     "dev:backend": "npm run --prefix backend dev:all",
     "dev:user": "npm run --prefix frontend/user dev",
     "dev:admin": "npm run --prefix frontend/admin dev",
+    "dev:doctor": "npm run --prefix frontend/doctor dev",
+    "dev:nutritionist": "npm run --prefix frontend/nutritionist dev",
+    "dev:trainer": "npm run --prefix frontend/trainer dev",
+    "dev:farmer": "npm run --prefix frontend/farmer dev",
+    "dev:delivery": "npm run --prefix frontend/delivery dev",
+    "dev:all": "concurrently -n user,admin,doctor,nutritionist,trainer,farmer,delivery -c auto \"npm run dev:user\" \"npm run dev:admin\" \"npm run dev:doctor\" \"npm run dev:nutritionist\" \"npm run dev:trainer\" \"npm run dev:farmer\" \"npm run dev:delivery\"",
+    "dev:full": "concurrently -n backend,user,admin,doctor,nutritionist,trainer,farmer,delivery -c auto \"npm run dev:backend\" \"npm run dev:user\" \"npm run dev:admin\" \"npm run dev:doctor\" \"npm run dev:nutritionist\" \"npm run dev:trainer\" \"npm run dev:farmer\" \"npm run dev:delivery\"",
     "build:backend": "npm run --prefix backend build",
-    "build:frontend": "npm run --prefix frontend/user build && npm run --prefix frontend/admin build",
+    "build:frontend": "npm run --prefix frontend/user build && npm run --prefix frontend/admin build && npm run --prefix frontend/doctor build && npm run --prefix frontend/nutritionist build && npm run --prefix frontend/trainer build && npm run --prefix frontend/farmer build && npm run --prefix frontend/delivery build",
     "db:up": "docker compose -f backend/docker-compose.yml up -d postgres",
     "db:down": "docker compose -f backend/docker-compose.yml down",
+    "db:seed": "npm run --prefix backend db:seed",
+    "db:reset": "npm run --prefix backend db:reset",
     "lint": "eslint . --ext .ts,.tsx",
     "test": "npm run --prefix backend test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
   },
   "keywords": [
     "ayurveda",

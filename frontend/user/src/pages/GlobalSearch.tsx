@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Search, Sparkles, ArrowRight } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Badge } from '../components/common/Badge';
+import { Card } from '@shared';
+import { Badge } from '@shared';
 import { MOCK_FOODS, MOCK_RECIPES, MOCK_DOCTORS, MOCK_PRODUCTS } from '../services/mockData';
 
 export const GlobalSearch: React.FC = () => {
@@ -27,7 +27,11 @@ export const GlobalSearch: React.FC = () => {
   const matchingDoctors = MOCK_DOCTORS.filter((d) => !q || d.name.toLowerCase().includes(q) || d.specialization.toLowerCase().includes(q));
   const matchingProducts = MOCK_PRODUCTS.filter((p) => !q || p.title.toLowerCase().includes(q) || p.originRegion.toLowerCase().includes(q));
 
-  const totalResults = matchingFoods.length + matchingRecipes.length + matchingDoctors.length + matchingProducts.length;
+  const totalResults =
+    (filterType === 'All' || filterType === 'Herbs & Products' ? matchingProducts.length : 0) +
+    (filterType === 'All' || filterType === 'Recipes' ? matchingRecipes.length : 0) +
+    (filterType === 'All' || filterType === 'Doctors' ? matchingDoctors.length : 0) +
+    (filterType === 'All' || filterType === 'Food Encyclopedia' ? matchingFoods.length : 0);
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto">
@@ -96,7 +100,7 @@ export const GlobalSearch: React.FC = () => {
             <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal">Ayurvedic Recipes</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {matchingRecipes.map((r) => (
-                <Link key={r.id} to="/recipes" className="earth-card p-4 flex items-center justify-between hover:border-forest bg-white">
+                <Link key={r.id} to="/nutrition/recipes" className="earth-card p-4 flex items-center justify-between hover:border-forest bg-white">
                   <div>
                     <h4 className="text-xs font-semibold text-charcoal">{r.title}</h4>
                     <p className="text-[11px] text-warm-brown">{r.category} • {r.caloriesPerServing} kcal</p>
@@ -114,10 +118,31 @@ export const GlobalSearch: React.FC = () => {
             <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal">Verified Doctors</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {matchingDoctors.map((d) => (
-                <Link key={d.id} to="/telemedicine" className="earth-card p-4 flex items-center justify-between hover:border-forest bg-white">
+                <Link key={d.id} to={`/doctors/${d.id}`} className="earth-card p-4 flex items-center justify-between hover:border-forest bg-white">
                   <div>
                     <h4 className="text-xs font-semibold text-charcoal">{d.name}</h4>
                     <p className="text-[11px] text-olive font-medium">{d.specialization}</p>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-forest" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Food Encyclopedia Results */}
+        {(filterType === 'All' || filterType === 'Food Encyclopedia') && matchingFoods.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal">Food Encyclopedia</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {matchingFoods.map((f) => (
+                <Link key={f.id} to="/nutrition/food-analysis" className="earth-card p-4 flex items-center justify-between hover:border-forest bg-white">
+                  <div>
+                    <h4 className="text-xs font-semibold text-charcoal">
+                      {f.name}
+                      {f.sanskritName && <span className="text-warm-brown font-normal italic"> ({f.sanskritName})</span>}
+                    </h4>
+                    <p className="text-[11px] text-warm-brown">{f.category} • {f.nutritionalFacts.calories} kcal</p>
                   </div>
                   <ArrowRight className="w-4 h-4 text-forest" />
                 </Link>

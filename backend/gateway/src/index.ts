@@ -48,13 +48,13 @@ services.forEach(({ prefix, target }) => {
       pathRewrite: (path) => path.replace(new RegExp('^' + prefix), ''),
       on: {
         error: (err, req, res: any) => {
-          console.error([Gateway Proxy Error] \ -> \:, err);
+          console.error(`[Gateway Proxy Error] ${req.url} -> ${target}:`, err);
           if (res && !res.headersSent) {
             res.status(502).json({
               success: false,
               error: {
                 code: 'UPSTREAM_SERVICE_UNAVAILABLE',
-                message: Target service at \ is unreachable.,
+                message: `Target service at ${target} is unreachable.`,
                 path: req.url
               }
             });
@@ -66,7 +66,7 @@ services.forEach(({ prefix, target }) => {
 });
 
 app.listen(PORT, () => {
-  console.log([NutriVedha API Gateway] Running on port \3011);
+  console.log(`[NutriVedha API Gateway] Running on port ${PORT}`);
 });
 
 export default app;

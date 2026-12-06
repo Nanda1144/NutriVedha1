@@ -13,6 +13,8 @@ export interface AdminAuthResponse {
   admin: AdminUser;
 }
 
+export const DEMO_ADMIN_PASSWORD = 'Admin@Nutri2026';
+
 export const adminAuthService = {
   login: async (credentials: LoginCredentials): Promise<AdminAuthResponse> => {
     if (USE_MOCK) {
@@ -22,6 +24,9 @@ export const adminAuthService = {
       );
       if (!found) {
         throw new Error('Invalid enterprise credentials. Please check your admin email or contact super-admin.');
+      }
+      if (credentials.password !== DEMO_ADMIN_PASSWORD) {
+        throw new Error('Incorrect password. Use the demo access password shown in the login help panel.');
       }
       if (found.status === 'SUSPENDED') {
         throw new Error('This administrator account has been suspended by governance policy.');

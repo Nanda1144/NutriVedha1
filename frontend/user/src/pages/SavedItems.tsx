@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bookmark, UtensilsCrossed, FileText, Store, Trash2, ArrowRight } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
 import { useSavedStore } from '../store/useSavedStore';
 
 export const SavedItems: React.FC = () => {
@@ -57,7 +57,7 @@ export const SavedItems: React.FC = () => {
                   <Badge variant="neutral" size="sm">{r.category}</Badge>
                   <h3 className="text-sm font-semibold text-charcoal">{r.title}</h3>
                   <p className="text-xs text-warm-brown">{r.prepTimeMinutes + r.cookTimeMinutes} mins • {r.caloriesPerServing} kcal</p>
-                  <Link to="/recipes" className="text-xs text-forest font-semibold hover:underline inline-block pt-1">
+                  <Link to="/nutrition/recipes" className="text-xs text-forest font-semibold hover:underline inline-block pt-1">
                     View Recipe →
                   </Link>
                 </div>
@@ -88,7 +88,7 @@ export const SavedItems: React.FC = () => {
                   <p className="text-xs text-warm-brown">Budget: ₹{d.budgetWeeklyINR} / week • 7 Days Program</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <Link to="/diet">
+                  <Link to="/nutrition/planner">
                     <Button size="sm" variant="outline">Open Plan</Button>
                   </Link>
                   <button
@@ -116,7 +116,7 @@ export const SavedItems: React.FC = () => {
                 <p className="text-[11px] text-warm-brown">Uploaded: {rep.dateUploaded}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Link to="/reports">
+                <Link to="/health/reports">
                   <Button size="sm" variant="ghost">View in Vault</Button>
                 </Link>
                 <button onClick={() => toggleReport(rep)} className="p-1.5 text-warm-brown hover:text-state-error">

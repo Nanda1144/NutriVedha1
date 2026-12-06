@@ -36,7 +36,7 @@ export const AnalyticsReports: React.FC = () => {
 
   const { addToast } = useAdminNotificationStore();
 
-  const DOSHA_COLORS = ['#10B981', '#6366F1', '#34D399', '#0EA5E9', '#F59E0B'];
+  const DOSHA_COLORS = ['#174D3A', '#286B50', '#75A987', '#3A8299', '#C98A2E'];
 
   useEffect(() => {
     const loadAnalytics = async () => {
@@ -135,7 +135,7 @@ export const AnalyticsReports: React.FC = () => {
 
         <Card className="p-4 bg-white space-y-2">
           <span className="text-xs font-semibold text-charcoal/70 uppercase tracking-wider">AI Diagnostic Feedback</span>
-          <p className="text-2xl font-bold text-[#047857]">{summary.aiDiagnosticAccuracyFeedbackPct}%</p>
+          <p className="text-2xl font-bold text-state-success">{summary.aiDiagnosticAccuracyFeedbackPct}%</p>
           <p className="text-[11px] text-warm-brown">User wellness concordance rating</p>
         </Card>
       </div>
@@ -165,7 +165,7 @@ export const AnalyticsReports: React.FC = () => {
                     <Cell key={`cell-${index}`} fill={DOSHA_COLORS[index % DOSHA_COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }} />
+                <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #E4E8DF', fontSize: '12px' }} />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -181,11 +181,11 @@ export const AnalyticsReports: React.FC = () => {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={summary.categorySalesShare} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#64748B' }} unit="%" />
-                <YAxis dataKey="category" type="category" tick={{ fontSize: 11, fill: '#64748B' }} width={120} />
-                <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }} />
-                <Bar dataKey="sharePct" fill="#10B981" radius={[0, 4, 4, 0]} name="Sales Share %" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E4E8DF" />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#566157' }} unit="%" />
+                <YAxis dataKey="category" type="category" tick={{ fontSize: 11, fill: '#566157' }} width={120} />
+                <Tooltip contentStyle={{ backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #E4E8DF', fontSize: '12px' }} />
+                <Bar dataKey="sharePct" fill="#75A987" radius={[0, 4, 4, 0]} name="Sales Share %" />
               </BarChart>
             </ResponsiveContainer>
           </div>

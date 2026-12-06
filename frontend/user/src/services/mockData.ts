@@ -81,6 +81,8 @@ export const MOCK_PREFERENCES: UserPreferences = {
   pushNotifications: true,
   dietaryPreference: 'Ayurvedic-Balanced',
   allergies: ['Peanuts', 'Lactose'],
+  chronicConditions: ['Acidity (Amlapitta)', 'Seasonal Rhinitis'],
+  healthGoals: ['Improve Digestion', 'Weight Balance', 'Stress Management'],
   updatedAt: '2026-10-15T08:00:00.000Z',
 };
 

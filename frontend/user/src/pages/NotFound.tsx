@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Leaf, ArrowLeft } from 'lucide-react';
-import { Button } from '../components/common/Button';
+import { Button } from '@shared';
 
 export const NotFound: React.FC = () => {
   return (

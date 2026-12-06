@@ -178,7 +178,7 @@ export const RolesPermissions: React.FC = () => {
               </div>
 
               {selectedRole.name === 'SUPER_ADMIN' ? (
-                <div className="p-4 rounded-xl bg-state-warning/10 border border-state-warning/30 text-[#B45309] text-xs">
+                <div className="p-4 rounded-xl bg-state-warning/10 border border-state-warning/30 text-state-warning text-xs">
                   <p className="font-semibold">Unrestricted Administrative Privilege</p>
                   <p className="text-[11px] mt-1">
                     The Super Administrator role inherently bypasses capability gates and possesses full write/delete authority across all microservice domains.

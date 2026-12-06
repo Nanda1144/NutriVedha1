@@ -1,4 +1,6 @@
 import React from 'react';
+import { Loader2 } from 'lucide-react';
+import { motion } from 'framer-motion';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
@@ -18,7 +20,7 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    'inline-flex items-center justify-center font-semibold rounded-lg transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 disabled:bg-soft-beige disabled:text-warm-brown disabled:shadow-none disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer';
+    'inline-flex items-center justify-center font-medium rounded-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2 disabled:bg-surface-border disabled:text-ink-muted disabled:shadow-none disabled:cursor-not-allowed cursor-pointer';
 
   const sizeClasses = {
     sm: 'px-3 py-1.5 text-xs gap-1.5',
@@ -27,25 +29,28 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   const variantClasses = {
-    primary: 'bg-forest hover:bg-forest-hover text-white shadow-earth-sm active:scale-[0.98]',
-    secondary: 'bg-teal hover:bg-teal-hover text-white shadow-earth-sm active:scale-[0.98]',
-    outline: 'border border-forest/50 text-forest bg-white hover:bg-cream active:scale-[0.98]',
-    danger: 'bg-state-error hover:opacity-90 text-white shadow-earth-sm active:scale-[0.98]',
-    ghost: 'text-charcoal hover:bg-cream active:scale-[0.98]',
+    primary: 'bg-forest hover:bg-forest-hover text-white shadow-earth-sm',
+    secondary: 'bg-teal hover:bg-teal-hover text-white shadow-earth-sm',
+    outline: 'border border-surface-border text-forest bg-white hover:bg-surface-base hover:border-forest/40',
+    danger: 'bg-state-error hover:bg-red-700 text-white shadow-earth-sm',
+    ghost: 'text-ink hover:bg-surface-highlight',
   };
 
   return (
-    <button
+    <motion.button
+      whileHover={disabled || isLoading ? undefined : { y: -1 }}
+      whileTap={disabled || isLoading ? undefined : { y: 0, scale: 0.99 }}
+      transition={{ duration: 0.12 }}
       className={`${baseClasses} ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       disabled={disabled || isLoading}
-      {...props}
+      {...(props as any)}
     >
       {isLoading ? (
-        <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+        <Loader2 className="w-4 h-4 animate-spin" />
       ) : (
         icon && <span className="shrink-0">{icon}</span>
       )}
       <span>{children}</span>
-    </button>
+    </motion.button>
   );
 };

@@ -302,3 +302,106 @@ export interface PaginatedResult<T> {
   pageSize: number;
   totalPages: number;
 }
+
+// ── Service Provider Onboarding & Governance ─────────────────────────────
+
+export type ProviderKind =
+  | 'DOCTOR'
+  | 'NUTRITIONIST'
+  | 'FITNESS_PARTNER'
+  | 'SELLER'
+  | 'DELIVERY_PARTNER';
+
+export type ProviderStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'SUSPENDED'
+  | 'INACTIVE';
+
+export interface ProviderDocument {
+  id: string;
+  label: string;
+  fileName: string;
+  uploadedAt: string;
+  verified: boolean;
+}
+
+export interface ProviderStatusEvent {
+  id: string;
+  previousStatus: ProviderStatus;
+  newStatus: ProviderStatus;
+  changedBy: string;
+  reason: string;
+  timestamp: string;
+}
+
+export interface ServiceProvider {
+  id: string;
+  kind: ProviderKind;
+  fullName: string;
+  businessName?: string;
+  email: string;
+  mobile: string;
+  city: string;
+  state: string;
+  specialty: string;
+  experienceYears: number;
+  rating: number;
+  consultationFee?: number;
+  commissionPct?: number;
+  vehicleType?: string;
+  serviceZones?: string[];
+  status: ProviderStatus;
+  avatarUrl?: string;
+  appliedAt: string;
+  approvedAt?: string;
+  documents: ProviderDocument[];
+  statusHistory: ProviderStatusEvent[];
+  notes?: string;
+}
+
+// ── Catalog Category Management ──────────────────────────────────────────
+
+export type CategoryStatus = 'ACTIVE' | 'HIDDEN';
+
+export interface CatalogCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  icon: string;
+  parentCategory?: string;
+  productCount: number;
+  status: CategoryStatus;
+  displayOrder: number;
+  createdAt: string;
+}
+
+// ── Appointment Oversight ────────────────────────────────────────────────
+
+export type AppointmentMode = 'VIDEO' | 'CLINIC' | 'CHAT';
+export type AppointmentStatus =
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW';
+
+export interface AdminAppointment {
+  id: string;
+  reference: string;
+  patientName: string;
+  patientEmail: string;
+  patientMobile: string;
+  providerName: string;
+  providerSpecialty: string;
+  mode: AppointmentMode;
+  scheduledAt: string;
+  durationMinutes: number;
+  fee: number;
+  status: AppointmentStatus;
+  symptomsNote: string;
+  createdAt: string;
+  cancellationReason?: string;
+}

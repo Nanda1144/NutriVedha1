@@ -24,7 +24,7 @@ app.get('/health', (_req: Request, res: Response) => {
 });
 
 app.listen(PORT, () => {
-  console.log([NutriVedha auth Service] Listening on port \3001);
+  console.log(`[NutriVedha auth Service] Listening on port ${PORT}`);
 });
 
 export default app;

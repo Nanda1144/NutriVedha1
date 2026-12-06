@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Leaf, Lock, Mail, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 import { useAdminAuthStore } from '../store/useAdminAuthStore';
+import { DEMO_ADMIN_PASSWORD } from '../services/adminAuthService';
+import { BrandLogo } from '@shared';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
 
 export const Login: React.FC = () => {
   const [email, setEmail] = useState('admin@nutrivedha.com');
-  const [password, setPassword] = useState('Admin@Nutri2026');
+  const [password, setPassword] = useState(DEMO_ADMIN_PASSWORD);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const { login, isLoading, error } = useAdminAuthStore();
   const navigate = useNavigate();
@@ -37,15 +40,13 @@ export const Login: React.FC = () => {
 
   const handleQuickLogin = (quickEmail: string) => {
     setEmail(quickEmail);
-    setPassword('Admin@Nutri2026');
+    setPassword(DEMO_ADMIN_PASSWORD);
   };
 
   return (
     <div className="min-h-screen bg-ivory flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="w-12 h-12 rounded-xl bg-forest flex items-center justify-center text-ivory mx-auto shadow-earth-md mb-3">
-          <Leaf className="w-7 h-7 text-sand" />
-        </div>
+        <BrandLogo className="h-14 w-14 mx-auto mb-3" />
         <h2 className="font-serif text-2xl font-bold text-forest tracking-tight">
           NutriVedha Enterprise
         </h2>
@@ -65,7 +66,7 @@ export const Login: React.FC = () => {
           </div>
 
           {isSessionExpired && (
-            <div className="p-3 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[#B45309] text-xs flex items-center gap-2">
+            <div className="p-3 rounded-lg bg-state-warning/10 border border-state-warning/30 text-state-warning text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>Your administrative session has expired. Please re-authenticate.</span>
             </div>
@@ -125,10 +126,30 @@ export const Login: React.FC = () => {
                 />
                 <span>Keep session active (8h)</span>
               </label>
-              <span className="text-warm-brown hover:underline cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setHelpOpen((open) => !open)}
+                aria-expanded={helpOpen}
+                aria-controls="login-help"
+                className="text-warm-brown hover:text-forest hover:underline cursor-pointer font-medium"
+              >
                 Trouble logging in?
-              </span>
+              </button>
             </div>
+
+            {helpOpen && (
+              <div id="login-help" className="rounded-lg border border-sand/70 bg-cream/60 p-3 text-[11px] text-warm-brown space-y-1.5">
+                <p className="font-semibold text-charcoal">Demo access</p>
+                <p>
+                  Use any test account email below with the shared password{' '}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-forest border border-sand/60">
+                    {DEMO_ADMIN_PASSWORD}
+                  </code>
+                  .
+                </p>
+                <p>Accounts: admin@, ops@, content@ or compliance@nutrivedha.com. Contact super-admin if an account is suspended.</p>
+              </div>
+            )}
 
             <Button
               type="submit"

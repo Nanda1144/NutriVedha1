@@ -2,6 +2,12 @@
   "name": "@nutrivedha/backend",
   "version": "1.0.0",
   "private": true,
+  "description": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
   "workspaces": [
     "gateway",
     "shared",
@@ -9,11 +15,13 @@
     "services/*"
   ],
   "scripts": {
-    "build": "tsc -b tsconfig.base.json",
+    "build": "tsc -b gateway services/auth services/user services/ai services/medical services/telemedicine services/marketplace services/orders services/fitness services/notification services/analytics",
     "dev:all": "concurrently \"npm run --prefix gateway dev\" \"npm run --prefix services/auth dev\" \"npm run --prefix services/user dev\" \"npm run --prefix services/ai dev\" \"npm run --prefix services/medical dev\" \"npm run --prefix services/telemedicine dev\" \"npm run --prefix services/fitness dev\" \"npm run --prefix services/marketplace dev\" \"npm run --prefix services/orders dev\" \"npm run --prefix services/notification dev\" \"npm run --prefix services/analytics dev\"",
     "test": "jest",
     "db:migrate": "prisma migrate dev --schema=../database/schema/schema.prisma",
-    "db:generate": "prisma generate --schema=../database/schema/schema.prisma"
+    "db:generate": "prisma generate --schema=../database/schema/schema.prisma",
+    "db:seed": "docker compose -f docker-compose.yml exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d nutrivedha -f /docker-entrypoint-initdb.d/02_seed.sql",
+    "db:reset": "docker compose -f docker-compose.yml down -v && docker compose -f docker-compose.yml up -d postgres"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

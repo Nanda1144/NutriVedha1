@@ -9,11 +9,22 @@ import {
   RotateCcw,
   CheckCircle2
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
+import { ModuleTabs } from '../components/navigation/ModuleTabs';
+import { useToastStore } from '@shared';
+
+const TABS = [
+  { label: 'Overview', to: '/ai-health' },
+  { label: 'Symptom Assessment', to: '/ai-health/symptoms' },
+  { label: 'Image Screening', to: '/ai-health/screening' },
+  { label: 'Health Assistant', to: '/ai-health/assistant' },
+  { label: 'Sign Language', to: '/sign-ai' },
+];
 
 export const SignLanguageAi: React.FC = () => {
+  const pushToast = useToastStore((s) => s.push);
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [detectedText, setDetectedText] = useState('Pain in abdomen after heavy meal (Pitta-Agni Sensation)');
   const [history, setHistory] = useState<string[]>([
@@ -32,7 +43,7 @@ export const SignLanguageAi: React.FC = () => {
       utterance.lang = 'en-IN';
       window.speechSynthesis.speak(utterance);
     } else {
-      alert('Text-to-Speech: ' + detectedText);
+      pushToast({ variant: 'info', title: 'Text-to-Speech', message: detectedText });
     }
   };
 
@@ -54,6 +65,8 @@ export const SignLanguageAi: React.FC = () => {
         <h1 className="text-2xl sm:text-3xl font-serif font-bold text-charcoal">Sign Language AI Assistant</h1>
         <p className="text-xs text-warm-brown mt-0.5">Translating visual Indian Sign Language (ISL) gestures to spoken voice and text for accessible clinical communication.</p>
       </div>
+
+      <ModuleTabs tabs={TABS} />
 
       {/* Model Transparency Disclaimer */}
       <div className="p-3.5 bg-cream border border-sand rounded-2xl flex items-start gap-3 text-xs text-warm-brown">
@@ -126,6 +139,36 @@ export const SignLanguageAi: React.FC = () => {
                 </button>
               ))}
             </div>
+          </Card>
+
+          {/* Recognition History */}
+          <Card className="p-5 space-y-3 bg-white">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal flex items-center gap-1.5">
+                <HandMetal className="w-3.5 h-3.5 text-forest" /> Recent Recognitions
+              </h3>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={history.length === 0}
+                onClick={() => setHistory([])}
+                leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
+              >
+                Clear
+              </Button>
+            </div>
+            {history.length === 0 ? (
+              <p className="text-xs text-warm-brown py-2">No gestures recognised yet. Use a sample above to begin.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {history.slice(0, 6).map((item, idx) => (
+                  <li key={`${item}-${idx}`} className="flex items-start gap-2 text-xs text-charcoal">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-state-success shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
         </div>
       </div>

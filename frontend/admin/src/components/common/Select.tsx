@@ -18,15 +18,15 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     return (
       <div className="w-full space-y-1">
         {label && (
-          <label htmlFor={selectId} className="block text-xs font-semibold text-charcoal/80 uppercase tracking-wider">
+          <label htmlFor={selectId} className="block text-xs font-semibold text-ink uppercase tracking-wider">
             {label}
           </label>
         )}
         <select
           ref={ref}
           id={selectId}
-          className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-charcoal transition-colors focus:border-teal focus:ring-2 focus:ring-teal/25 focus:outline-none ${
-            error ? 'border-state-error' : 'border-soft-beige hover:border-sage'
+          className={`w-full rounded-sm border bg-white px-3 py-2 text-sm text-ink transition-colors focus:border-teal focus:ring-2 focus:ring-teal/25 focus:outline-none ${
+            error ? 'border-state-error' : 'border-surface-border hover:border-teal/50'
           } ${className}`}
           {...props}
         >

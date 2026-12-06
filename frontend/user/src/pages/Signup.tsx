@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Leaf, Lock, Mail, User, Phone, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
-import { Input } from '../components/common/Input';
-import { Button } from '../components/common/Button';
-import { Card } from '../components/common/Card';
+import { Lock, Mail, User, Phone, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { BrandLogo, Input } from '@shared';
+import { Button } from '@shared';
+import { Card } from '@shared';
 import { useAuthStore } from '../store/useAuthStore';
 
 export const Signup: React.FC = () => {
@@ -42,7 +42,7 @@ export const Signup: React.FC = () => {
 
     try {
       await signup(formData);
-      navigate('/dashboard');
+      navigate('/profile-setup');
     } catch {
       // Handled by store
     }
@@ -52,12 +52,10 @@ export const Signup: React.FC = () => {
     <div className="min-h-[85vh] flex items-center justify-center px-4 sm:px-6 lg:px-8 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-forest-dark via-forest to-teal text-white flex items-center justify-center mx-auto shadow-earth-md ring-1 ring-mint/30">
-            <Leaf className="w-6 h-6 text-mint-light" />
-          </div>
-          <h1 className="text-2xl font-serif font-bold text-charcoal">Join NutriVedha</h1>
-          <p className="text-xs text-warm-brown">
-            Start your precision Ayurvedic wellness journey with clinical AI guidance.
+          <BrandLogo className="h-14 w-14 mx-auto" />
+          <h1 className="text-2xl font-display font-semibold text-ink">Create your NutriVedha account</h1>
+          <p className="text-sm text-ink-muted">
+            Begin your personalised health and wellness journey.
           </p>
         </div>
 

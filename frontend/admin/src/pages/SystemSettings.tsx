@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Sliders, ShieldAlert, Lock, CheckSquare, Square, Save, AlertTriangle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Sliders, ShieldAlert, Lock, CheckSquare, Square, Save, AlertTriangle, Palette, ArrowRight } from 'lucide-react';
 import { Card } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
@@ -215,6 +216,26 @@ export const SystemSettings: React.FC = () => {
             {settings.maintenanceMode ? 'Deactivate Maintenance Mode' : 'Activate Maintenance Holding Page'}
           </Button>
         </Card>
+
+        {/* Public Color Animations & Fluid Theme Studio Shortcut */}
+        <Card className="p-5 bg-white space-y-4 lg:col-span-2 border-forest/20">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-charcoal flex items-center gap-2">
+                <Palette className="w-4 h-4 text-forest" />
+                <span>Public Website Fluid Background &amp; Color Animation Studio</span>
+              </h3>
+              <p className="text-xs text-warm-brown leading-relaxed max-w-2xl">
+                Customize per-page fluid color palettes (Homepage, About, Developers, Services, Login, Signup, Contact), solid fixed navbar themes, splash strength, and interactive cursor modes.
+              </p>
+            </div>
+            <Link to="/admin/appearance">
+              <Button variant="secondary" size="sm" icon={<ArrowRight className="w-4 h-4" />}>
+                Customize Color Animations
+              </Button>
+            </Link>
+          </div>
+        </Card>
       </div>
 
       {/* Maintenance Confirmation Modal */}
@@ -226,9 +247,9 @@ export const SystemSettings: React.FC = () => {
           maxWidth="md"
         >
           <div className="space-y-4 text-xs">
-            <div className="p-3.5 rounded-lg bg-state-warning/10 border border-state-warning/30 text-[#B45309] space-y-1">
+            <div className="p-3.5 rounded-lg bg-state-warning/10 border border-state-warning/30 text-state-warning space-y-1">
               <p className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-[#D97706]" />
+                <AlertTriangle className="w-4 h-4 text-state-warning" />
                 <span>Impact Assessment</span>
               </p>
               <p className="text-[11px] leading-relaxed">

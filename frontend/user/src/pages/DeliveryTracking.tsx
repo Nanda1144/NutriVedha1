@@ -1,39 +1,57 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   MapPin,
-  Clock,
-  ShieldCheck,
-  CheckCircle2,
   Package,
   ArrowLeft,
-  Truck
+  PackageSearch,
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Badge } from '../components/common/Badge';
-import { Button } from '../components/common/Button';
+import { Card } from '@shared';
+import { Badge } from '@shared';
+import { EmptyState } from '@shared';
 import { ordersService } from '../services/ordersService';
 import { Order } from '../types';
 
 export const DeliveryTracking: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const [order, setOrder] = useState<Order | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (id) {
-      ordersService.getOrderById(id).then((ord) => {
-        if (ord) setOrder(ord);
-        else ordersService.getMyOrders().then((all) => setOrder(all[0] || null));
-      });
-    } else {
-      ordersService.getMyOrders().then((all) => setOrder(all[0] || null));
-    }
+    let active = true;
+    const loadOrder = async () => {
+      setIsLoading(true);
+      const found = id ? await ordersService.getOrderById(id) : null;
+      if (active) {
+        setOrder(found ?? null);
+        setIsLoading(false);
+      }
+    };
+    loadOrder();
+    return () => {
+      active = false;
+    };
   }, [id]);
+
+  if (isLoading) {
+    return (
+      <div className="text-center py-12 text-ink-muted text-xs">
+        Loading delivery timeline...
+      </div>
+    );
+  }
 
   if (!order) {
     return (
-      <div className="text-center py-12 text-warm-brown text-xs">
-        Loading delivery timeline...
+      <div className="max-w-3xl mx-auto py-12">
+        <EmptyState
+          icon={<PackageSearch className="w-8 h-8 text-forest" />}
+          title="Order not found"
+          description="This tracking link is no longer valid or the order does not belong to your account."
+          actionLabel="Back to My Orders"
+          onAction={() => navigate('/orders')}
+        />
       </div>
     );
   }

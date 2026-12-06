@@ -3,56 +3,71 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
-    @apply bg-ivory text-charcoal min-h-screen flex flex-col font-sans antialiased;
+    @apply bg-surface-base text-ink min-h-screen flex flex-col font-sans antialiased;
+    background-color: #F0F3EC;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    @apply font-display text-charcoal tracking-tight font-semibold;
+    @apply font-display text-ink tracking-tight font-semibold;
   }
 
   ::selection {
-    background-color: rgba(99, 102, 241, 0.25);
-    color: #0F172A;
+    background-color: #E7EFE8;
+    color: #174D3A;
+  }
+}
+
+/* Reduced motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
 /* Admin dashboard scrollbar */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #F8FAFC;
+  background: #F0F3EC;
 }
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: #C7D4C8;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #10B981;
+  background: #174D3A;
 }
 
-/* Clean white card surface */
+/* Card surface */
 .earth-card {
   background-color: #FFFFFF;
-  border: 1px solid #E2E8F0;
+  border: 1px solid #E4E8DF;
   border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 1px 3px rgba(32, 40, 32, 0.05);
 }
 
 .earth-card-hover {
   transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
 .earth-card-hover:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.12);
-  border-color: #10B981;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(23, 77, 58, 0.07);
+  border-color: #75A987;
 }
 
 /* Accessible focus indicator */
 *:focus-visible {
-  outline: 2px solid #6366F1;
+  outline: 2px solid #286B50;
   outline-offset: 2px;
 }
 
@@ -60,9 +75,10 @@
 input,
 select,
 textarea {
-  color: #0F172A;
+  color: #202820;
+  border-radius: 8px;
 }
 input::placeholder,
 textarea::placeholder {
-  color: #64748B;
+  color: #8A958B;
 }

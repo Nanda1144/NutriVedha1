@@ -11,16 +11,19 @@ import {
   FileText,
   Download,
   Clock,
-  ArrowRight
+  ArrowRight,
+  Info
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
 import { aiService } from '../services/aiService';
 import { medicalService } from '../services/medicalService';
+import { useToastStore } from '@shared';
 import { HealthScanResult, ScanHistoryItem } from '../types';
 
 export const HealthScan: React.FC = () => {
+  const pushToast = useToastStore((s) => s.push);
   const [symptoms, setSymptoms] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -37,7 +40,11 @@ export const HealthScan: React.FC = () => {
     const file = e.target.files?.[0];
     if (file) {
       if (file.size > 5 * 1024 * 1024) {
-        alert('File size exceeds 5MB limit.');
+        pushToast({
+          variant: 'error',
+          title: 'File too large',
+          message: 'Please upload an image smaller than 5MB.',
+        });
         return;
       }
       setImageFile(file);
@@ -53,7 +60,11 @@ export const HealthScan: React.FC = () => {
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!symptoms.trim() && !imageFile) {
-      alert('Please enter symptom details or upload a photo for screening.');
+      pushToast({
+        variant: 'warning',
+        title: 'Input required',
+        message: 'Please enter symptom details or upload a photo for screening.',
+      });
       return;
     }
 
@@ -67,7 +78,11 @@ export const HealthScan: React.FC = () => {
       const updatedHistory = await aiService.getScanHistory();
       setHistory(updatedHistory);
     } catch {
-      alert('Analysis error. Please try again.');
+      pushToast({
+        variant: 'error',
+        title: 'Analysis failed',
+        message: 'Something went wrong during screening. Please try again.',
+      });
     } finally {
       setIsAnalyzing(false);
     }
@@ -86,21 +101,21 @@ export const HealthScan: React.FC = () => {
     <div className="space-y-8 max-w-5xl mx-auto">
       {/* Page Header */}
       <div>
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cream text-forest text-[11px] font-semibold border border-sand mb-2">
-          <Sparkles className="w-3.5 h-3.5 text-forest" />
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-highlight text-forest text-xs font-semibold border border-mint/30 mb-2">
+          <Sparkles className="w-3.5 h-3.5 text-teal" />
           <span>Multimodal Ayurvedic Clinical Screening</span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-serif font-bold text-charcoal">AI Health & Symptom Scan</h1>
-        <p className="text-xs text-warm-brown max-w-2xl mt-1">
-          Upload dermatological photos or describe wellness symptoms. Our AI engine evaluates root dosha imbalances according to classical Ayurvedic criteria.
+        <h1 className="text-2xl sm:text-3xl font-display font-semibold text-ink">AI Health & Symptom Scan</h1>
+        <p className="text-xs sm:text-sm text-ink-muted max-w-2xl mt-1 leading-relaxed">
+          Upload dermatological photos or describe wellness symptoms. Our clinical AI model evaluates root dosha imbalances according to classical Ayurvedic diagnostic criteria.
         </p>
       </div>
 
       {/* Safety Notice Banner */}
-      <div className="p-4 bg-state-warning/10/60 border border-state-warning/30 rounded-2xl flex items-start gap-3 text-xs text-[#8A6118] leading-relaxed">
-        <AlertTriangle className="w-5 h-5 text-[#A9761F] shrink-0 mt-0.5" />
+      <div className="p-4 bg-amber-50/80 border border-amber-200/80 rounded-2xl flex items-start gap-3 text-xs text-amber-900 leading-relaxed">
+        <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
         <div>
-          <span className="font-semibold">Preventive Wellness Notice:</span> This AI analysis provides educational insight into bio-energy dosha imbalances. It is not an acute emergency medical diagnosis. For clinical concerns, please consult a verified Vaidya or physician.
+          <span className="font-semibold">Preventive Wellness Notice:</span> This AI analysis provides educational insight into bio-energy dosha imbalances. It is not an acute emergency medical diagnosis. For clinical disorders and customized pharmacological preparations, please consult a verified Vaidya or physician.
         </div>
       </div>
 
@@ -111,26 +126,26 @@ export const HealthScan: React.FC = () => {
             <form onSubmit={handleAnalyze} className="space-y-5">
               {/* Photo Upload Box */}
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-charcoal uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-ink uppercase tracking-wider">
                   Symptom / Skin Photo (Optional)
                 </label>
                 {imagePreview ? (
-                  <div className="relative rounded-2xl overflow-hidden border border-sand bg-ivory p-2 flex items-center justify-center">
+                  <div className="relative rounded-2xl overflow-hidden border border-surface-border bg-surface-base p-2 flex items-center justify-center">
                     <img src={imagePreview} alt="Symptom Preview" className="max-h-56 rounded-xl object-contain" />
                     <button
                       type="button"
                       onClick={handleClearImage}
-                      className="absolute top-4 right-4 p-1.5 bg-charcoal/70 text-white rounded-full hover:bg-charcoal transition-colors"
+                      className="absolute top-4 right-4 p-1.5 bg-ink/75 text-white rounded-full hover:bg-ink transition-colors"
                       title="Remove image"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 ) : (
-                  <label className="border-2 border-dashed border-sand rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-cream/40 transition-colors bg-white">
-                    <Upload className="w-8 h-8 text-forest mb-2" />
-                    <span className="text-xs font-semibold text-charcoal">Upload Photo or Click to Browse</span>
-                    <span className="text-[10px] text-warm-brown mt-1">JPG, PNG up to 5MB (Skin redness, eye/tongue photo, rash)</span>
+                  <label className="border-2 border-dashed border-surface-border rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-surface-base transition-colors bg-white">
+                    <Upload className="w-8 h-8 text-teal mb-2" />
+                    <span className="text-xs font-semibold text-ink">Upload Photo or Click to Browse</span>
+                    <span className="text-[10px] text-ink-muted mt-1">JPG, PNG up to 5MB (Skin redness, eye/tongue photo, rash)</span>
                     <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
                   </label>
                 )}
@@ -138,20 +153,19 @@ export const HealthScan: React.FC = () => {
 
               {/* Symptom Text Input */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-charcoal uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-ink uppercase tracking-wider">
                   Describe Symptoms & Sensation
                 </label>
                 <textarea
                   rows={4}
-                  required
                   value={symptoms}
                   onChange={(e) => setSymptoms(e.target.value)}
                   placeholder="e.g. Mild burning sensation on forearm, dryness after shower, aggravated by spicy food and afternoon sun..."
-                  className="w-full rounded-xl border border-soft-beige bg-white p-3 text-xs text-charcoal placeholder-warm-brown/60 focus:outline-none focus:border-forest focus:ring-1 focus:ring-forest shadow-earth-sm"
+                  className="w-full rounded-xl border border-surface-border bg-surface-base p-3 text-xs text-ink placeholder-ink-muted/70 focus:outline-none focus:border-teal focus:ring-1 focus:ring-teal shadow-earth-sm transition-colors"
                 />
               </div>
 
-              <Button type="submit" size="lg" isLoading={isAnalyzing} className="w-full" leftIcon={<ScanEye className="w-4 h-4" />}>
+              <Button type="submit" size="lg" isLoading={isAnalyzing} className="w-full" leftIcon={<ScanEye className="w-4 h-4 text-mint-light" />}>
                 {isAnalyzing ? 'Evaluating Bio-Dosha Resonance...' : 'Analyze Health & Symptoms'}
               </Button>
             </form>
@@ -160,27 +174,27 @@ export const HealthScan: React.FC = () => {
           {/* Analysis Results Display */}
           {result && (
             <Card className="p-6 space-y-5 border-forest/30 bg-white shadow-earth-md animate-in fade-in">
-              <div className="flex items-center justify-between pb-3 border-b border-soft-beige">
+              <div className="flex items-center justify-between pb-3 border-b border-surface-border">
                 <div className="flex items-center gap-2">
                   <Badge variant={result.doshaImbalance.primary.toLowerCase() as any}>
                     {result.doshaImbalance.primary} Imbalance
                   </Badge>
-                  <span className="text-xs text-warm-brown font-medium">Confidence: {result.confidenceScore}%</span>
+                  <span className="text-xs text-ink-muted font-medium">Confidence: {result.confidenceScore}%</span>
                 </div>
                 <Badge variant="neutral">{result.urgencyLevel}</Badge>
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-charcoal">Condition Evaluation</h3>
-                <p className="text-xs text-warm-brown leading-relaxed">{result.conditionAssessment}</p>
+                <h3 className="text-sm font-semibold text-ink">Condition Evaluation</h3>
+                <p className="text-xs text-ink-muted leading-relaxed">{result.conditionAssessment}</p>
               </div>
 
               {/* Herbal Recommendations */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-forest uppercase tracking-wider">Beneficial Ayurvedic Herbs</h4>
+                <h4 className="text-xs font-semibold text-forest uppercase tracking-wider">Beneficial Ayurvedic Herbs</h4>
                 <div className="flex flex-wrap gap-2">
                   {result.recommendations.herbs.map((h) => (
-                    <span key={h} className="px-2.5 py-1 rounded-lg bg-cream text-forest text-xs font-semibold border border-sand">
+                    <span key={h} className="px-2.5 py-1 rounded-lg bg-surface-highlight text-forest text-xs font-medium border border-mint/30">
                       {h}
                     </span>
                   ))}
@@ -189,8 +203,8 @@ export const HealthScan: React.FC = () => {
 
               {/* Lifestyle Guidance */}
               <div className="space-y-1.5">
-                <h4 className="text-xs font-bold text-forest uppercase tracking-wider">Lifestyle Adjustments</h4>
-                <ul className="list-disc list-inside text-xs text-warm-brown space-y-1">
+                <h4 className="text-xs font-semibold text-forest uppercase tracking-wider">Lifestyle Adjustments</h4>
+                <ul className="list-disc list-inside text-xs text-ink-muted space-y-1">
                   {result.recommendations.lifestyleTips.map((tip, idx) => (
                     <li key={idx}>{tip}</li>
                   ))}
@@ -198,7 +212,7 @@ export const HealthScan: React.FC = () => {
               </div>
 
               {/* Action Buttons */}
-              <div className="pt-4 border-t border-soft-beige flex flex-wrap items-center justify-between gap-3">
+              <div className="pt-4 border-t border-surface-border flex flex-wrap items-center justify-between gap-3">
                 <Button
                   size="sm"
                   variant={savedToVault ? 'secondary' : 'outline'}
@@ -209,8 +223,8 @@ export const HealthScan: React.FC = () => {
                   {savedToVault ? 'Encrypted & Saved to Vault' : 'Save to Medical Vault'}
                 </Button>
 
-                <Link to="/telemedicine">
-                  <Button size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
+                <Link to="/doctors">
+                  <Button size="sm" variant="primary" rightIcon={<ArrowRight className="w-3.5 h-3.5 ml-1" />}>
                     Consult a Vaidya
                   </Button>
                 </Link>
@@ -222,22 +236,29 @@ export const HealthScan: React.FC = () => {
         {/* Scan History (5 Cols) */}
         <div className="lg:col-span-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-charcoal">Previous Screenings</h3>
-            <span className="text-xs text-warm-brown">{history.length} records</span>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink">Previous Screenings</h3>
+            <span className="text-xs text-ink-muted">{history.length} records</span>
           </div>
 
           <div className="space-y-3">
+            {history.length === 0 && (
+              <Card className="p-6 text-center bg-white">
+                <FileText className="w-8 h-8 text-ink-muted/50 mx-auto mb-2" />
+                <p className="text-xs font-semibold text-ink">No screenings yet</p>
+                <p className="text-[11px] text-ink-muted mt-1">Your completed AI scans will appear here.</p>
+              </Card>
+            )}
             {history.map((item) => (
               <Card key={item.id} className="p-4 space-y-2 bg-white">
                 <div className="flex items-center justify-between">
                   <Badge variant={item.dosha.toLowerCase() as any} size="sm">{item.dosha}</Badge>
-                  <span className="text-[10px] text-warm-brown flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
+                  <span className="text-[10px] text-ink-muted flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-teal" />
                     {item.date}
                   </span>
                 </div>
-                <p className="text-xs font-semibold text-charcoal">{item.condition}</p>
-                <p className="text-[11px] text-warm-brown line-clamp-2">{item.summary}</p>
+                <p className="text-xs font-semibold text-ink">{item.condition}</p>
+                <p className="text-[11px] text-ink-muted line-clamp-2">{item.summary}</p>
               </Card>
             ))}
           </div>

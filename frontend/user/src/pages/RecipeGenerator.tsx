@@ -9,10 +9,10 @@ import {
   Sparkles,
   ChevronRight
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
-import { Badge } from '../components/common/Badge';
-import { Modal } from '../components/common/Modal';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { Badge } from '@shared';
+import { Modal } from '@shared';
 import { MOCK_RECIPES } from '../services/mockData';
 import { Recipe } from '../types';
 import { useSavedStore } from '../store/useSavedStore';

@@ -423,21 +423,50 @@ The API Gateway on port `:8080` serves as the sole reverse proxy for all client 
 
 ## 9. UI/UX Design System & Dual Frontend Applications
 
-NutriVedha enforces a natural, calm, human-centered, premium healthcare identity across both frontends. The visual identity rejects artificial neon colors, aggressive gradients, and generic templates in favor of a classical **Ayurvedic Earth-Tone Palette**:
+NutriVedha enforces a natural, calm, human-centered, premium healthcare identity across both frontends. The visual identity rejects artificial neon colors, noisy gradients, floating blur blobs, and generic SaaS templates in favor of a trustworthy **NutriVedha Precision Healthcare Palette**:
 
-### Mandatory Ayurvedic Earth-Tone Palette Tokens
+### Mandatory Healthcare & Wellness Design Tokens
 
-| Token Name | Hex Code | HSL / CSS Variable | Primary Strategic Role |
+| Token Name | Hex Code | Tailwind Token | Primary Strategic Role |
 |---|---|---|---|
-| **Warm Ivory** | `#F7F5EF` | `bg-ivory` | Main application backdrop, content canvas |
-| **Cream** | `#F1EBDD` | `bg-cream` | Secondary card fills, sidebar accents, active pill containers |
-| **Soft Beige** | `#E9E1D3` | `border-soft-beige` | Structural borders, card boundaries, dividers |
-| **Sand** | `#D5C3A5` | `border-sand` | Hover highlights, badge outlines, scrollbar thumbs |
-| **Sage** | `#A8B09A` | `text-sage` | Muted clinical badges, secondary wellness highlights |
-| **Olive** | `#737B52` | `bg-olive` | Secondary actions, charts, balanced Ayurvedic tags |
-| **Forest Green** | `#35483A` | `bg-forest` | Primary branding, dominant CTAs, active route states |
-| **Warm Brown** | `#806B55` | `text-warm-brown` | Body captions, timestamps, secondary typography |
-| **Charcoal** | `#34342F` | `text-charcoal` | High-contrast readable typography, headings, tables |
+| **Forest Green** | `#123C32` | `bg-forest`, `text-forest` | Grounding, deep, authoritative primary brand identity & dominant CTAs |
+| **Healthcare Teal** | `#1F7665` | `bg-teal`, `text-teal` | Trust, clinical precision, verified doctor badges, purposeful links |
+| **Fresh Mint** | `#63B99A` | `bg-mint`, `border-mint` | Vitality, organic renewal, healthy status indicators, active borders |
+| **Soft Background** | `#F7FAF8` | `bg-surface-base`, `bg-ivory` | Warm, calm, glare-free canvas easy on eyes for long-term health monitoring |
+| **Pure White** | `#FFFFFF` | `bg-white`, `bg-surface-card` | Crisp medical surface cards with subtle `#E1EBE6` organic borders |
+| **Pale Mint** | `#DDF3E9` | `bg-surface-highlight`, `bg-cream` | Gentle background highlights, dosha tags, active routine pills |
+| **Primary Text** | `#202C29` | `text-ink`, `text-charcoal` | High-contrast, readable typography for clinical labels and headings |
+| **Secondary Text** | `#71817B` | `text-ink-muted`, `text-warm-brown`| Calming slate-green body captions, timestamps, and secondary copy |
+| **Subtle Divider** | `#E1EBE6` | `border-surface-border` | Minimal hairline borders preventing visual card clutter |
+
+---
+
+### Platform Role Portals & Workspaces
+
+To accommodate the multidisciplinary nature of holistic healthcare without forcing a single generic layout onto distinct user archetypes, NutriVedha provides tailored workspace environments accessible via the **Role Workspace Switcher** in the navigation header:
+
+1. **Patient / Wellness Companion (`/dashboard`)**:
+   - Circadian *Dinacharya* schedule tracking with interactive Agni alignment (Ushapan, Surya Namaskar, Madhyahna meal, evening Rasayana).
+   - *Prakriti & Vikriti* equilibrium gauge with proportional bio-energy breakdown (Vata, Pitta, Kapha).
+   - 60-second AI symptom scan trigger and quick link to upcoming Vaidya consultations.
+   - Farm-to-bottle cold-chain tracking for active botanical orders.
+2. **Vaidya Clinical Desk (`/portal/doctor`)**:
+   - Appointment patient queue with chronological triaging and chief complaints.
+   - *Ashta Vidha Pariksha* (8-fold Ayurvedic diagnostic assessment: Nadi, Jihva, Agni, Nidra).
+   - Classical formulation generator (Avipattikar Churna, Kamadudha Ras, Shatavari Ghrutam) with Pathya/Apathya dietetics.
+   - Cryptographically signed AES-256 prescription issuance into patient medical vaults.
+3. **Yoga & Dinacharya Movement Studio (`/portal/trainer`)**:
+   - Circadian movement session rosters (Vata grounding flows, Pitta cooling Chandra flows, Kapha metabolic flows).
+   - Student roster with individual dosha compliance and adherence streaks (7-21 days).
+   - Multi-phase asana blueprint (Sukshma Vyayama, peak flow, Nadi Shodhana integration).
+4. **Organic Cultivator Hub (`/portal/farmer`)**:
+   - Harvest lot registry (Nagori Ashwagandha, Lakadong Turmeric, Periyar Brahmi).
+   - Certified laboratory ICP-MS heavy metal test results (Lead < 0.1 ppm, Mercury ND, Arsenic < 0.15 ppm).
+   - NPOP & Jaivik Bharat organic certification status and fair-trade cooperative payout rates.
+5. **Logistics & Cold-Chain Dispatch (`/portal/delivery`)**:
+   - Temperature-controlled EV fleet manifest (maintaining continuous 18°C – 22°C sensor logs).
+   - Real-time route optimization with destination GPS and customer contact triggers.
+   - Milestone verification with 4-digit recipient OTP handshake confirmation.
 
 ---
 
@@ -449,9 +478,10 @@ Both web applications are fully decoupled, independent Single Page Applications 
 graph TD
     subgraph UserApp["1. User Web Application (frontend/user) — Port :5173"]
         direction TB
-        UPublic["Public Landing (Home, About, Services, Developers, Contact)"]
+        UPublic["Public Landing (Home with Interactive Dosha Explorer)"]
         UAuth["User Auth (Signup, Login — Strictly No Admin Role)"]
-        UDash["Patient Wellness Dashboard"]
+        UDash["Patient Wellness Companion (/dashboard)"]
+        URoles["Dedicated Role Workspaces (/portal/doctor, /trainer, /farmer, /delivery)"]
         UAIScan["AI Multimodal Disease & Symptom Scan (/scan)"]
         URecipe["Ayurvedic Recipe Generator & 7-Day Dosha Diet Planner"]
         UTele["Doctor Discovery & Telemedicine Appointments"]
@@ -481,9 +511,9 @@ graph TD
     UserApp -->|Configurable apiClient| Gateway
     AdminApp -->|Configurable apiClient| Gateway
     
-    style UserApp fill:#F7F5EF,stroke:#35483A,stroke-width:2px
-    style AdminApp fill:#F1EBDD,stroke:#737B52,stroke-width:2px
-    style Gateway fill:#E9E1D3,stroke:#34342F,stroke-width:2px
+    style UserApp fill:#F7FAF8,stroke:#123C32,stroke-width:2px
+    style AdminApp fill:#F7FAF8,stroke:#1F7665,stroke-width:2px
+    style Gateway fill:#DDF3E9,stroke:#202C29,stroke-width:2px
 ```
 
 #### Dual-Mode Mock & Microservice Client Pattern
@@ -587,6 +617,11 @@ npm run dev
   - 5-Step Order Milestone Tracking (`/orders/ord_9921/track`)
   - Indian Sign Language (ISL) Video Health Assist (`/sign-ai`)
   - AES-256 Encrypted Health Reports Vault (`/reports`)
+  - **Role Workspaces (via Header Switcher or direct routes)**:
+    - Vaidya Clinical Desk (`/portal/doctor`)
+    - Yoga Movement & Dinacharya Studio (`/portal/trainer`)
+    - Organic Herb Cultivator Hub (`/portal/farmer`)
+    - Cold-Chain Logistics & Dispatch (`/portal/delivery`)
 
 #### Terminal 2 — Enterprise Admin Frontend (Port 5174)
 ```bash

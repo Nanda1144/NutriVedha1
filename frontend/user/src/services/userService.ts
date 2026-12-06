@@ -2,9 +2,51 @@ import apiClient, { isMockEnabled } from './apiClient';
 import { UserProfile, UserAddress, UserPreferences } from '../types';
 import { MOCK_USER_PROFILE, MOCK_ADDRESSES, MOCK_PREFERENCES } from './mockData';
 
-let localProfile = { ...MOCK_USER_PROFILE };
+interface StoredOnboarding {
+  gender?: UserProfile['gender'];
+  dateOfBirth?: string;
+  bloodGroup?: string;
+  heightCm?: number;
+  weightKg?: number;
+  dietaryPreference?: UserPreferences['dietaryPreference'];
+  allergies?: string[];
+  conditions?: string[];
+  fitnessGoal?: string;
+}
+
+const readStoredOnboarding = (): StoredOnboarding => {
+  const read = (key: string): Record<string, unknown> => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
+  return { ...read('nv_account_profile'), ...read('nv_health_profile') } as unknown as StoredOnboarding;
+};
+
+const onboarding = readStoredOnboarding();
+const validList = (value?: string[]) =>
+  Array.isArray(value) ? value.map((item) => item.trim()).filter((item) => item && item !== 'None') : undefined;
+
+let localProfile: UserProfile = {
+  ...MOCK_USER_PROFILE,
+  ...(onboarding.gender ? { gender: onboarding.gender } : {}),
+  ...(onboarding.dateOfBirth ? { dateOfBirth: onboarding.dateOfBirth } : {}),
+  ...(onboarding.bloodGroup ? { bloodGroup: onboarding.bloodGroup } : {}),
+  ...(onboarding.heightCm && onboarding.heightCm > 0 ? { heightCm: onboarding.heightCm } : {}),
+  ...(onboarding.weightKg && onboarding.weightKg > 0 ? { weightKg: onboarding.weightKg } : {}),
+};
+
 let localAddresses = [...MOCK_ADDRESSES];
-let localPreferences = { ...MOCK_PREFERENCES };
+let localPreferences: UserPreferences = {
+  ...MOCK_PREFERENCES,
+  ...(onboarding.dietaryPreference ? { dietaryPreference: onboarding.dietaryPreference } : {}),
+  ...(validList(onboarding.allergies)?.length ? { allergies: validList(onboarding.allergies)! } : {}),
+  ...(validList(onboarding.conditions)?.length ? { chronicConditions: validList(onboarding.conditions)! } : {}),
+  ...(onboarding.fitnessGoal ? { healthGoals: [onboarding.fitnessGoal] } : {}),
+};
 
 export const userService = {
   async getProfile(): Promise<UserProfile> {

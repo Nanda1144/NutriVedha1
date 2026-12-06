@@ -1,6 +1,12 @@
 import { apiClient, USE_MOCK } from './apiClient';
 import { SystemSettings } from '../types';
 import { MOCK_SYSTEM_SETTINGS, MOCK_AUDIT_LOGS } from './mockData';
+import {
+  DEFAULT_FLUID_CONFIG,
+  FluidThemeSystemConfig,
+  loadStoredFluidConfig,
+  saveStoredFluidConfig,
+} from '../theme/fluidThemes';
 
 export const adminSettingsService = {
   getSettings: async (): Promise<SystemSettings> => {
@@ -63,5 +69,63 @@ export const adminSettingsService = {
 
     const res = await apiClient.post<{ maintenanceMode: boolean }>('/admin/settings/maintenance', { enabled, message });
     return res.data.maintenanceMode;
+  },
+
+  getFluidThemeConfig: async (): Promise<FluidThemeSystemConfig> => {
+    if (USE_MOCK) {
+      await new Promise((r) => setTimeout(r, 120));
+      return loadStoredFluidConfig();
+    }
+    try {
+      const res = await apiClient.get<FluidThemeSystemConfig>('/admin/settings/fluid-themes');
+      return saveStoredFluidConfig(res.data);
+    } catch {
+      return loadStoredFluidConfig();
+    }
+  },
+
+  saveFluidThemeConfig: async (config: FluidThemeSystemConfig): Promise<FluidThemeSystemConfig> => {
+    const saved = saveStoredFluidConfig(config);
+    if (USE_MOCK) {
+      await new Promise((r) => setTimeout(r, 200));
+      MOCK_AUDIT_LOGS.unshift({
+        id: `aud_${Date.now()}`,
+        adminId: 'adm_01',
+        adminName: 'Dr. Anandamurthy Sharma',
+        adminEmail: 'admin@nutrivedha.com',
+        action: 'CONTENT_PUBLISH',
+        resource: 'PUBLIC_FLUID_THEMES',
+        timestamp: new Date().toISOString(),
+        ipAddress: '103.21.124.89',
+        userAgent: 'Chrome 131',
+        status: 'SUCCESS',
+        changesSummary: `Updated public fluid theme animation config (mode: ${saved.mode}, enabled: ${saved.enabled}).`,
+      });
+      return saved;
+    }
+
+    const res = await apiClient.put<FluidThemeSystemConfig>('/admin/settings/fluid-themes', saved);
+    return saveStoredFluidConfig(res.data);
+  },
+
+  resetFluidThemeConfig: async (): Promise<FluidThemeSystemConfig> => {
+    const reset = saveStoredFluidConfig(DEFAULT_FLUID_CONFIG);
+    if (!USE_MOCK) {
+      await apiClient.put('/admin/settings/fluid-themes', reset);
+    }
+    MOCK_AUDIT_LOGS.unshift({
+      id: `aud_${Date.now()}`,
+      adminId: 'adm_01',
+      adminName: 'Dr. Anandamurthy Sharma',
+      adminEmail: 'admin@nutrivedha.com',
+      action: 'CONTENT_PUBLISH',
+      resource: 'PUBLIC_FLUID_THEMES',
+      timestamp: new Date().toISOString(),
+      ipAddress: '103.21.124.89',
+      userAgent: 'Chrome 131',
+      status: 'SUCCESS',
+      changesSummary: 'Reset public page fluid color animation themes to NutriVedha defaults.',
+    });
+    return reset;
   },
 };

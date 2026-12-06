@@ -8,9 +8,9 @@ import {
   ChevronRight,
   ShieldCheck
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Badge } from '../components/common/Badge';
-import { Modal } from '../components/common/Modal';
+import { Card } from '@shared';
+import { Badge } from '@shared';
+import { Modal } from '@shared';
 import { MOCK_FOODS } from '../services/mockData';
 import { FoodItem } from '../types';
 
@@ -147,6 +147,25 @@ export const FoodIntelligence: React.FC = () => {
                   <span className="text-[10px] text-warm-brown block">Fat</span>
                   <span className="font-bold text-forest">{activeFood.nutritionalFacts.fatGrams}g</span>
                 </div>
+                <div className="p-2 bg-ivory rounded-lg border border-soft-beige col-span-2">
+                  <span className="text-[10px] text-warm-brown block">Dietary Fibre</span>
+                  <span className="font-bold text-forest">{activeFood.nutritionalFacts.fiberGrams}g</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Vitamins & Micronutrients */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-charcoal">Key Vitamins & Micronutrients</h4>
+              <div className="flex flex-wrap gap-1.5">
+                {activeFood.nutritionalFacts.keyVitamins.map((vitamin) => (
+                  <span
+                    key={vitamin}
+                    className="px-2.5 py-1 rounded-lg bg-surface-highlight border border-surface-border text-[11px] font-medium text-ink-muted"
+                  >
+                    {vitamin}
+                  </span>
+                ))}
               </div>
             </div>
 

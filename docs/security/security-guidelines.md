@@ -2,7 +2,8 @@
 
 ## 1. Zero Trust Architectural Principles
 1. **Never Trust Frontend Context**: The API Gateway and downstream microservices re-verify JWT claims, user identity, and permissions on every incoming request.
-2. **Never Expose Secrets in Client Bundles**: Frontend environment variables prefixed with `VITE_` must strictly contain public non-sensitive configuration (`VITE_API_BASE_URL`, `VITE_APP_NAME`). Secrets (JWT signing keys, database passwords, Gemini API keys, AES encryption keys) are restricted exclusively to backend microservices.
+2. **Never Expose Secrets in Client Bundles**: Frontend environment variables prefixed with `VITE_` must strictly contain public non-sensitive configuration (`VITE_API_BASE_URL`, `VITE_APP_NAME`). Secrets (JWT signing keys, database passwords, FreeLLM API keys, AES encryption keys) are restricted exclusively to backend microservices.
+3. **FreeLLM Key Handling**: The two FreeLLM unified keys are stored AES-256-GCM encrypted (`enc:v1:<iv>:<tag>:<ciphertext>`) in the backend `.env`, decrypted in memory only, and wrapped in a `Secret` type that masks itself in logs. Plaintext keys must never be printed, returned by an endpoint, or committed. Encrypt or rotate them with `node scripts/encrypt-secret.mjs --set FREELLM_API_KEY_1` (and `_2`).
 3. **No Hardcoded Administrative Credentials**: All administrative accounts are provisioned via database seed scripts with hashed passwords (`bcrypt` cost factor 12) or created dynamically via the Auth Service.
 
 ---

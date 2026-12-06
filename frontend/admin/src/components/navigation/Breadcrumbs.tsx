@@ -8,24 +8,32 @@ export const Breadcrumbs: React.FC = () => {
 
   const routeNameMap: Record<string, string> = {
     admin: 'Admin',
-    'admin-control': 'Control Center',
+    'admin-control': 'Dashboard',
     users: 'User Management',
     administrators: 'Administrators',
     roles: 'Roles & Permissions',
-    content: 'Content CMS',
-    marketplace: 'Marketplace Catalog',
+    doctors: 'Doctor Management',
+    nutritionists: 'Nutritionist Management',
+    'fitness-partners': 'Fitness Partner Management',
+    sellers: 'Seller Management',
+    'delivery-partners': 'Delivery Partner Management',
+    content: 'Content Management',
+    marketplace: 'Product Management',
+    categories: 'Category Management',
+    appointments: 'Appointment Management',
     orders: 'Order Management',
-    notifications: 'Broadcast Center',
-    analytics: 'Analytics & Telemetry',
+    notifications: 'Notification Management',
+    analytics: 'Analytics & Reports',
     'audit-logs': 'Audit Logs',
     monitoring: 'System Monitoring',
+    appearance: 'Theme & Animations',
     settings: 'System Settings',
     profile: 'Admin Profile',
   };
 
   return (
-    <nav className="flex items-center text-xs text-warm-brown" aria-label="Breadcrumb">
-      <Link to="/admin-control" className="hover:text-teal flex items-center gap-1 transition-colors">
+    <nav className="flex items-center text-xs text-white/70" aria-label="Breadcrumb">
+      <Link to="/admin-control" className="hover:text-white flex items-center gap-1 transition-colors">
         <Home className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">Overview</span>
       </Link>
@@ -37,11 +45,11 @@ export const Breadcrumbs: React.FC = () => {
 
         return (
           <React.Fragment key={to}>
-            <ChevronRight className="w-3.5 h-3.5 mx-1.5 text-sage" />
+            <ChevronRight className="w-3.5 h-3.5 mx-1.5 text-white/40" />
             {isLast ? (
-              <span className="font-semibold text-charcoal capitalize">{displayName}</span>
+              <span className="font-semibold text-white capitalize">{displayName}</span>
             ) : (
-              <Link to={to} className="hover:text-teal capitalize transition-colors">
+              <Link to={to} className="hover:text-white capitalize transition-colors">
                 {displayName}
               </Link>
             )}

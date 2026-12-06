@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, MapPin, CheckCircle2, ArrowRight } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Button } from '../components/common/Button';
+import { ArrowRight, ShoppingCart } from 'lucide-react';
+import { Card } from '@shared';
+import { Button } from '@shared';
+import { EmptyState } from '@shared';
 import { useCartStore } from '../store/useCartStore';
 import { userService } from '../services/userService';
 import { ordersService } from '../services/ordersService';
+import { useToastStore } from '@shared';
 import { UserAddress, Order } from '../types';
 
 export const Checkout: React.FC = () => {
   const { items, clearCart, getTotalPrice } = useCartStore();
+  const pushToast = useToastStore((s) => s.push);
   const [addresses, setAddresses] = useState<UserAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<Order['paymentMethod']>('UPI');
@@ -33,7 +36,11 @@ export const Checkout: React.FC = () => {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAddressId) {
-      alert('Please select or add a delivery address.');
+      pushToast({
+        variant: 'warning',
+        title: 'Address required',
+        message: 'Please select or add a delivery address before placing the order.',
+      });
       return;
     }
 
@@ -49,10 +56,30 @@ export const Checkout: React.FC = () => {
       });
       clearCart();
       navigate(`/orders/${order.id}/track`);
+    } catch {
+      pushToast({
+        variant: 'error',
+        title: 'Order could not be placed',
+        message: 'Something went wrong while confirming your order. Please try again.',
+      });
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  if (items.length === 0) {
+    return (
+      <div className="max-w-3xl mx-auto py-12">
+        <EmptyState
+          icon={<ShoppingCart className="w-8 h-8 text-forest" />}
+          title="Your cart is empty"
+          description="Add Ayurvedic herbs or organic staples to your cart before checking out."
+          actionLabel="Browse Marketplace"
+          onAction={() => navigate('/marketplace')}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8 max-w-4xl mx-auto">
@@ -68,6 +95,14 @@ export const Checkout: React.FC = () => {
           <Card className="p-6 space-y-4 bg-white">
             <h3 className="text-xs font-bold uppercase tracking-wider text-charcoal">Select Delivery Destination</h3>
             <div className="space-y-2.5">
+              {addresses.length === 0 && (
+                <div className="p-3.5 rounded-lg bg-surface-base border border-surface-border text-xs text-ink-muted space-y-2">
+                  <p>No delivery address saved yet. Add one from your profile to continue.</p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => navigate('/profile')}>
+                    Manage Addresses
+                  </Button>
+                </div>
+              )}
               {addresses.map((addr) => (
                 <label
                   key={addr.id}

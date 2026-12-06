@@ -1,6 +1,6 @@
 import React from 'react';
 import { Github, Linkedin, Mail, Code2, ShieldAlert } from 'lucide-react';
-import { Card } from '../components/common/Card';
+import { Card } from '@shared';
 
 export const Developers: React.FC = () => {
   const team = [

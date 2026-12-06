@@ -1,10 +1,19 @@
 {
   "name": "frontend",
   "version": "1.0.0",
-  "description": "",
-  "type": "commonjs",
-  "main": "index.js",
+  "description": "NutriVedha Frontend Workspace Launcher Scripts",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "npm run --prefix .. dev:all",
+    "dev:all": "npm run --prefix .. dev:all",
+    "dev:full": "npm run --prefix .. dev:full",
+    "dev:user": "npm run --prefix user dev",
+    "dev:admin": "npm run --prefix admin dev",
+    "dev:doctor": "npm run --prefix doctor dev",
+    "dev:nutritionist": "npm run --prefix nutritionist dev",
+    "dev:trainer": "npm run --prefix trainer dev",
+    "dev:farmer": "npm run --prefix farmer dev",
+    "dev:delivery": "npm run --prefix delivery dev",
+    "build:frontend": "npm run --prefix .. build:frontend"
   }
 }

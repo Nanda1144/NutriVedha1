@@ -3,83 +3,373 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
-    @apply bg-ivory text-charcoal text-base min-h-screen flex flex-col font-sans antialiased;
-    background-image: linear-gradient(180deg, #F4F8EC 0%, #EDF5E3 100%);
-    background-attachment: fixed;
+    @apply bg-surface-base text-ink text-base min-h-screen flex flex-col font-sans antialiased;
+    background-color: #F0F3EC;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    @apply font-display text-charcoal tracking-tight font-semibold;
+    @apply font-display text-ink tracking-tight font-semibold;
   }
 
   ::selection {
-    background-color: rgba(95, 176, 90, 0.35);
-    color: #0F2E22;
+    background-color: #E7EFE8;
+    color: #174D3A;
   }
 }
 
-/* High-contrast natural scrollbar */
-::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
-}
-::-webkit-scrollbar-track {
-  background: #E3F2D8;
-}
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #1E5A40, #0F7A6A);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #0F2E22, #16A08C);
+/* Reduced motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-/* Clean white card with a subtle light gradient + natural border */
+/* Admin-aligned User Portal Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F0F3EC;
+}
+::-webkit-scrollbar-thumb {
+  background: #C7D4C8;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #174D3A;
+}
+
+/* Light module white surface cards */
 .earth-card {
   background-color: #FFFFFF;
-  background-image: linear-gradient(180deg, #FFFFFF 0%, #FBFDF7 100%);
-  border: 1px solid #D7E6C9;
-  border-radius: 14px;
-  box-shadow: 0 1px 2px rgba(15, 46, 34, 0.08);
+  border: 1px solid #E4E8DF;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(32, 40, 32, 0.05);
 }
 
 .earth-card-hover {
-  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  transition: box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, transform 0.2s ease;
 }
 .earth-card-hover:hover {
   transform: translateY(-2px);
-  box-shadow: 0 14px 30px rgba(15, 46, 34, 0.18);
-  border-color: #5FB05A;
+  box-shadow: 0 6px 16px rgba(23, 77, 58, 0.07);
+  border-color: #75A987;
 }
 
-/* Gradient brand text */
+/* Solid brand text */
 .text-gradient-brand {
-  background-image: linear-gradient(135deg, #1E5A40 0%, #0F7A6A 55%, #5FB05A 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #174D3A;
 }
 
-/* Gradient accent divider */
-.divider-gradient {
-  height: 2px;
-  background-image: linear-gradient(90deg, transparent, #1E5A40, #0F7A6A, #5FB05A, transparent);
+/* Clean, balanced divider */
+.divider-subtle {
+  height: 1px;
+  background-color: #E4E8DF;
 }
 
-/* Accessible focus indicator */
+/* Accessible clinical focus indicator */
 *:focus-visible {
-  outline: 2px solid #0F7A6A;
+  outline: 2px solid #286B50;
   outline-offset: 2px;
 }
 
-/* Consistent form controls */
+/* Form controls */
 input,
 select,
 textarea {
-  color: #14231C;
+  color: #202820;
+  border-radius: 8px;
 }
 input::placeholder,
 textarea::placeholder {
-  color: #5A6E61;
+  color: #8A958B;
+}
+
+@keyframes nv-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DARK FLUID THEME OVERRIDES (Home, About, Services, Developers, Contact)
+   Scoped purely under .nv-dark-fluid so internal dashboards keep their
+   Admin-aligned light healthcare aesthetic untouched.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.nv-dark-fluid h1,
+.nv-dark-fluid h2,
+.nv-dark-fluid h3,
+.nv-dark-fluid h4,
+.nv-dark-fluid h5,
+.nv-dark-fluid h6 {
+  color: #FFFFFF;
+}
+
+.nv-dark-fluid .text-ink,
+.nv-dark-fluid .text-charcoal {
+  color: #FFFFFF;
+}
+
+.nv-dark-fluid .text-ink-muted,
+.nv-dark-fluid .text-warm-brown {
+  color: #DCE6F2;
+}
+
+.nv-dark-fluid .text-forest,
+.nv-dark-fluid .text-teal,
+.nv-dark-fluid .text-olive {
+  color: var(--nv-fluid-accent, #00E5FF);
+}
+
+/* Keep copy crisp over the animated backdrop */
+.nv-dark-fluid main {
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.65),
+    0 0 10px rgba(0, 0, 0, 0.35);
+}
+.nv-dark-fluid main h1,
+.nv-dark-fluid main h2,
+.nv-dark-fluid main h3 {
+  text-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.8),
+    0 0 16px rgba(0, 0, 0, 0.45);
+}
+.nv-dark-fluid main strong,
+.nv-dark-fluid main b {
+  color: #FFFFFF;
+}
+
+/* Calm the pressed-button flash */
+.nv-dark-fluid main button:active,
+.nv-dark-fluid main a button:active {
+  filter: brightness(0.94);
+}
+
+/* Cards & dark glass surfaces over fluid canvas — translucent so the fluid stays visible */
+.nv-dark-fluid .earth-card,
+.nv-dark-fluid main .bg-white,
+.nv-dark-fluid main .bg-white\/95 {
+  background-color: rgba(10, 15, 24, 0.66);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #FFFFFF;
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.28),
+    0 0 calc(28px * var(--nv-card-glow, 0)) rgba(0, 229, 255, 0.22);
+  transition:
+    transform 0.12s ease-out,
+    box-shadow 0.2s ease-out,
+    border-color 0.2s ease-out;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.nv-dark-fluid .earth-card-hover:hover {
+  border-color: var(--nv-fluid-accent, #00E5FF);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+}
+
+/* Small surface-base chips/buttons stay readable; full band sections stay see-through */
+.nv-dark-fluid main .bg-surface-base {
+  background-color: rgba(15, 21, 34, 0.78);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.nv-dark-fluid main section.bg-surface-base,
+.nv-dark-fluid main section.border-y {
+  background-color: rgba(9, 13, 22, 0.52);
+  border-color: rgba(148, 163, 184, 0.16);
+  backdrop-filter: blur(6px);
+}
+
+.nv-dark-fluid main .bg-surface-highlight,
+.nv-dark-fluid main .bg-cream,
+.nv-dark-fluid main .bg-cream\/30,
+.nv-dark-fluid main .bg-forest\/10,
+.nv-dark-fluid main .bg-olive\/15 {
+  background-color: rgba(15, 21, 34, 0.72);
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+/* Borders */
+.nv-dark-fluid main .border-surface-border,
+.nv-dark-fluid main .border-soft-beige {
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+/* Hero CTA banner (formerly bg-forest) & badge accents */
+.nv-dark-fluid main .bg-forest {
+  background-color: rgba(17, 24, 39, 0.55);
+  border-color: rgba(148, 163, 184, 0.22);
+  backdrop-filter: blur(8px);
+}
+
+/* Primary Buttons stay crisp glowing pill/button */
+.nv-dark-fluid main button.bg-forest,
+.nv-dark-fluid main a button.bg-forest {
+  background-color: var(--nv-fluid-cta-bg, #00E5FF);
+  color: var(--nv-fluid-cta-text, #080B12);
+  font-weight: 600;
+}
+.nv-dark-fluid main button.bg-forest:hover,
+.nv-dark-fluid main a button.bg-forest:hover {
+  opacity: 0.92;
+  background-color: var(--nv-fluid-cta-bg, #00E5FF);
+}
+
+.nv-dark-fluid main button.bg-teal,
+.nv-dark-fluid main a button.bg-teal {
+  background-color: var(--nv-fluid-cta-bg, #00E5FF);
+  color: var(--nv-fluid-cta-text, #080B12);
+  font-weight: 600;
+}
+
+.nv-dark-fluid main button.border-surface-border {
+  background-color: rgba(21, 27, 42, 0.85);
+  color: #F8FAFC;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+.nv-dark-fluid main button.border-surface-border:hover {
+  background-color: rgba(30, 41, 59, 0.95);
+  border-color: var(--nv-fluid-accent, #00E5FF);
+}
+
+/* Dosha explorer interactive buttons */
+.nv-dark-fluid main .bg-teal-soft,
+.nv-dark-fluid main .bg-mint-soft {
+  background-color: rgba(21, 27, 42, 0.92);
+  border-color: var(--nv-fluid-accent, #00E5FF);
+  color: #F8FAFC;
+}
+.nv-dark-fluid main .bg-amber-50 {
+  background-color: rgba(120, 53, 15, 0.35);
+  border-color: #F59E0B;
+  color: #FDE68A;
+}
+
+/* FAQ buttons & hover surfaces */
+.nv-dark-fluid main button.hover\:bg-surface-base:hover {
+  background-color: rgba(21, 27, 42, 0.9);
+}
+
+/* Dark theme form inputs inside Contact page */
+.nv-dark-fluid main input,
+.nv-dark-fluid main textarea,
+.nv-dark-fluid main select {
+  background-color: #0D1220;
+  color: #F8FAFC;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+.nv-dark-fluid main input::placeholder,
+.nv-dark-fluid main textarea::placeholder {
+  color: #64748B;
+}
+.nv-dark-fluid main label {
+  color: #E2E8F0;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   WARM VOLUMETRIC FLUID THEME (Login & Signup only)
+   Golden-yellow / amber / peach fluid over warm ivory, dark ink kept readable.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.nv-warm-fluid h1,
+.nv-warm-fluid h2,
+.nv-warm-fluid h3,
+.nv-warm-fluid h4,
+.nv-warm-fluid h5,
+.nv-warm-fluid h6 {
+  color: #3D2A10;
+}
+
+.nv-warm-fluid .text-ink,
+.nv-warm-fluid .text-charcoal {
+  color: #3D2A10;
+}
+
+.nv-warm-fluid .text-ink-muted,
+.nv-warm-fluid .text-warm-brown {
+  color: #7A5A34;
+}
+
+.nv-warm-fluid .text-forest,
+.nv-warm-fluid .text-teal,
+.nv-warm-fluid .text-olive {
+  color: #B25E00;
+}
+
+.nv-warm-fluid .earth-card,
+.nv-warm-fluid main .bg-white,
+.nv-warm-fluid main .bg-white\/95 {
+  background-color: rgba(255, 250, 243, 0.84);
+  border-color: rgba(255, 176, 0, 0.3);
+  color: #3D2A10;
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 18px 50px rgba(255, 133, 0, 0.14),
+    0 2px 10px rgba(120, 70, 0, 0.08);
+}
+
+.nv-warm-fluid main .bg-surface-base {
+  background-color: rgba(255, 245, 233, 0.78);
+  border-color: rgba(255, 176, 0, 0.22);
+}
+
+.nv-warm-fluid main .border-surface-border,
+.nv-warm-fluid main .border-soft-beige {
+  border-color: rgba(255, 176, 0, 0.26);
+}
+
+.nv-warm-fluid main input,
+.nv-warm-fluid main textarea,
+.nv-warm-fluid main select {
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #3D2A10;
+  border-color: rgba(255, 176, 0, 0.32);
+}
+
+.nv-warm-fluid main input::placeholder,
+.nv-warm-fluid main textarea::placeholder {
+  color: #A98A5F;
+}
+
+.nv-warm-fluid main label {
+  color: #5B3A12;
+}
+
+.nv-warm-fluid main input[type='checkbox'] {
+  accent-color: #FF8500;
+}
+
+.nv-warm-fluid main button.bg-forest,
+.nv-warm-fluid main a button.bg-forest {
+  background-color: #FF8500;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.nv-warm-fluid main button.bg-forest:hover,
+.nv-warm-fluid main a button.bg-forest:hover {
+  background-color: #FF6A00;
+}
+
+.nv-warm-fluid main button.border-surface-border {
+  background-color: rgba(255, 255, 255, 0.9);
+  color: #5B3A12;
+  border-color: rgba(255, 176, 0, 0.32);
+}
+
+.nv-warm-fluid main button.border-surface-border:hover {
+  border-color: #FF8500;
+  background-color: rgba(255, 250, 243, 0.98);
 }

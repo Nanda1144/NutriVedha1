@@ -60,6 +60,8 @@ export interface UserPreferences {
   pushNotifications: boolean;
   dietaryPreference: 'Vegetarian' | 'Vegan' | 'Sattvic' | 'Ayurvedic-Balanced' | 'Non-Vegetarian';
   allergies: string[];
+  chronicConditions?: string[];
+  healthGoals?: string[];
   updatedAt: string;
 }
 
@@ -132,6 +134,7 @@ export interface MedicalReport {
   reportTitle: string;
   reportType: 'Blood Test' | 'Dermatology' | 'Ayurvedic Consultation' | 'General Diagnostic' | 'Prescription';
   dateUploaded: string;
+  reportDate?: string;
   fileSizeBytes: number;
   fileName: string;
   isEncrypted: boolean;

@@ -1,0 +1,9 @@
+@import '../../../shared/src/styles/base.css';
+
+:root {
+  --nv-primary: #174d3a;
+  --nv-primary-strong: #286b50;
+  --nv-primary-soft: #e7efe8;
+  --nv-bg: #f0f3ec;
+  --nv-scrollbar: #c7d4c8;
+}

@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { PackageCheck, Clock, MapPin, ChevronRight } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Badge } from '../components/common/Badge';
-import { Button } from '../components/common/Button';
+import { Card } from '@shared';
+import { Badge } from '@shared';
+import { Button } from '@shared';
 import { ordersService } from '../services/ordersService';
 import { Order } from '../types';
 

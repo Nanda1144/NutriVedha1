@@ -13,8 +13,8 @@ import {
   FileText,
   ArrowRight
 } from 'lucide-react';
-import { Card } from '../components/common/Card';
-import { Badge } from '../components/common/Badge';
+import { Card } from '@shared';
+import { Badge } from '@shared';
 
 export const Services: React.FC = () => {
   const servicesList = [
@@ -61,7 +61,7 @@ export const Services: React.FC = () => {
     {
       title: 'Doctor Discovery & Telemedicine',
       icon: Stethoscope,
-      route: '/telemedicine',
+      route: '/doctors',
       status: 'Live & Operational',
       badgeVariant: 'success' as const,
       desc: 'Browse verified Ayurvedic physicians and Vaidyas, inspect clinical credentials, and book video or clinic consultation slots.',

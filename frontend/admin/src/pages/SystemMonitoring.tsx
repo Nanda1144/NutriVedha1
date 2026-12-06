@@ -99,7 +99,7 @@ export const SystemMonitoring: React.FC = () => {
           </div>
           <div>
             <span className="text-[11px] text-warm-brown">Query Latency</span>
-            <p className="font-bold text-[#047857] text-sm mt-0.5">{dbMetrics.latencyMs} ms</p>
+            <p className="font-bold text-state-success text-sm mt-0.5">{dbMetrics.latencyMs} ms</p>
           </div>
           <div>
             <span className="text-[11px] text-warm-brown">Storage Allocated</span>
@@ -107,7 +107,7 @@ export const SystemMonitoring: React.FC = () => {
           </div>
           <div>
             <span className="text-[11px] text-warm-brown">Cache Hit Ratio</span>
-            <p className="font-bold text-[#047857] text-sm mt-0.5">{dbMetrics.cacheHitRatio}%</p>
+            <p className="font-bold text-state-success text-sm mt-0.5">{dbMetrics.cacheHitRatio}%</p>
           </div>
         </div>
       </Card>
