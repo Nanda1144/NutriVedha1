@@ -1,0 +1,34 @@
+flowchart TB
+    subgraph FE["Frontend (React 19 + TS)"]
+        U["User: LiveVitalsPanel<br/>/health/live"]
+        A["Admin: DeviceMonitorPage<br/>/admin/devices"]
+    end
+    subgraph CL["Client services"]
+        SVC["iotService.ts<br/>axios + JWT"]
+        HOOK["useLiveVitals.ts<br/>Socket.IO + 15 s poll"]
+    end
+    GW["API Gateway :8080<br/>/api/v1/iot -> :3012"]
+    subgraph IOT["IoT Service :3012"]
+        R["routes<br/>ingest / devices / alerts / admin"]
+        SEC["security<br/>JWT + hashed device token"]
+        AR["alerts + realtime<br/>thresholds + Socket.IO rooms"]
+        VAL["Zod validation + idempotency<br/>Decimal -> JSON"]
+    end
+    PR["Prisma ORM"]
+    PG[("PostgreSQL")]
+    ESP["ESP32 Node<br/>HTTPS JSON + device token"]
+
+    U --> SVC
+    A --> SVC
+    U --> HOOK
+    A --> HOOK
+    SVC -->|REST| GW
+    HOOK -->|REST / socket| GW
+    GW --> R
+    R --> SEC
+    R --> VAL
+    R --> AR
+    VAL --> PR
+    PR --> PG
+    ESP -->|POST /ingest| GW
+    AR -.->|iot:vitals / alert| HOOK

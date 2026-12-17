@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#2f5d50"/>
+    </marker>
+    <style>
+      .box{fill:#ffffff;stroke:#c9d3c4;stroke-width:1.5}
+      .core{fill:#eaf3ef;stroke:#2f5d50;stroke-width:2}
+      .pwr{fill:#f6efdc;stroke:#a98b3f;stroke-width:1.5}
+      .cloud{fill:#e6eff6;stroke:#4a6f8a;stroke-width:1.5}
+      .ttl{font-size:19px;font-weight:700;fill:#2f5d50}
+      .lbl{font-size:13px;fill:#3c4a44}
+      .sm{font-size:11px;fill:#6b7a72}
+      .fl{stroke:#2f5d50;stroke-width:1.8;fill:none}
+      .bus{stroke:#2f5d50;stroke-width:3;fill:none}
+    </style>
+  </defs>
+  <rect width="960" height="600" fill="#fbf9f3"/>
+  <text x="480" y="38" text-anchor="middle" class="ttl">Diagram 2 - Hardware Block Diagram</text>
+
+  <!-- Cloud -->
+  <rect x="380" y="60" width="200" height="70" rx="35" class="cloud"/>
+  <text x="480" y="90" text-anchor="middle" class="lbl" font-weight="700">Wi-Fi Access Point</text>
+  <text x="480" y="110" text-anchor="middle" class="sm">Internet / Cloud</text>
+  <path class="fl" marker-end="url(#a)" d="M480 130 L480 190"/>
+  <text x="500" y="165" class="sm">HTTPS / WebSocket</text>
+
+  <!-- ESP32 core -->
+  <rect x="350" y="190" width="260" height="190" rx="12" class="core"/>
+  <text x="480" y="222" text-anchor="middle" class="lbl" font-weight="700">ESP32 DevKit V1</text>
+  <text x="480" y="246" text-anchor="middle" class="sm">Dual-core, Wi-Fi, 3.3 V</text>
+  <text x="480" y="266" text-anchor="middle" class="sm">Firmware: sample, filter,</text>
+  <text x="480" y="284" text-anchor="middle" class="sm">validate, queue, upload</text>
+  <text x="480" y="312" text-anchor="middle" class="sm">GPIO21 SDA / GPIO22 SCL</text>
+  <text x="480" y="330" text-anchor="middle" class="sm">GPIO4 1-Wire / GPIO27 button</text>
+  <text x="480" y="348" text-anchor="middle" class="sm">GPIO34 battery ADC</text>
+
+  <!-- I2C bus -->
+  <path class="bus" d="M350 300 L120 300"/>
+  <text x="235" y="290" text-anchor="middle" class="sm">I2C bus</text>
+
+  <!-- Sensors left -->
+  <rect x="30" y="205" width="170" height="70" class="box"/>
+  <text x="115" y="234" text-anchor="middle" class="lbl" font-weight="700">MAX30102</text>
+  <text x="115" y="254" text-anchor="middle" class="sm">PPG HR/SpO2 0x57</text>
+
+  <rect x="30" y="315" width="170" height="70" class="box"/>
+  <text x="115" y="344" text-anchor="middle" class="lbl" font-weight="700">MPU6050</text>
+  <text x="115" y="364" text-anchor="middle" class="sm">6-axis motion 0x68</text>
+
+  <rect x="30" y="425" width="170" height="70" class="box"/>
+  <text x="115" y="454" text-anchor="middle" class="lbl" font-weight="700">SSD1306 OLED</text>
+  <text x="115" y="474" text-anchor="middle" class="sm">128x64 display 0x3C</text>
+
+  <path class="fl" marker-end="url(#a)" d="M200 240 L350 285"/>
+  <path class="fl" marker-end="url(#a)" d="M200 350 L350 315"/>
+  <path class="fl" marker-end="url(#a)" d="M200 460 L350 345"/>
+
+  <!-- 1-Wire / button / ADC right -->
+  <rect x="720" y="205" width="200" height="70" class="box"/>
+  <text x="820" y="234" text-anchor="middle" class="lbl" font-weight="700">DS18B20 probe</text>
+  <text x="820" y="254" text-anchor="middle" class="sm">1-Wire @ GPIO4</text>
+  <path class="fl" marker-end="url(#a)" d="M720 240 L610 270"/>
+
+  <rect x="720" y="300" width="200" height="60" class="box"/>
+  <text x="820" y="326" text-anchor="middle" class="lbl" font-weight="700">Push button</text>
+  <text x="820" y="344" text-anchor="middle" class="sm">GPIO27 to GND</text>
+  <path class="fl" marker-end="url(#a)" d="M720 330 L610 322"/>
+
+  <rect x="720" y="390" width="200" height="70" class="box"/>
+  <text x="820" y="419" text-anchor="middle" class="lbl" font-weight="700">Battery divider</text>
+  <text x="820" y="439" text-anchor="middle" class="sm">100k/100k @ GPIO34</text>
+  <path class="fl" marker-end="url(#a)" d="M720 425 L610 348"/>
+
+  <!-- Power -->
+  <rect x="350" y="470" width="260" height="90" rx="12" class="pwr"/>
+  <text x="480" y="500" text-anchor="middle" class="lbl" font-weight="700">Power</text>
+  <text x="480" y="522" text-anchor="middle" class="sm">USB 5 V or 18650 + TP4056 + MT3608</text>
+  <text x="480" y="540" text-anchor="middle" class="sm">5V_SYS -> VIN -> onboard 3.3 V regulator</text>
+  <path class="fl" marker-end="url(#a)" d="M480 470 L480 380"/>
+
+  <text x="480" y="592" text-anchor="middle" class="sm">Single 3.3 V logic level; all modules share a common ground.</text>
+</svg>

@@ -1,0 +1,28 @@
+flowchart TB
+    subgraph Clients
+        UB["User Browser<br/>React 19"]
+        AB["Admin Browser<br/>React admin"]
+    end
+    subgraph Edge
+        GW["API Gateway :8080<br/>Express + proxy + CORS"]
+    end
+    subgraph Services
+        IOT["IoT Service :3012<br/>ingest, auth, alerts, Socket.IO"]
+        EX["Existing services<br/>auth, user, medical, fitness, analytics"]
+    end
+    subgraph Data
+        PG[("PostgreSQL")]
+    end
+    subgraph Device
+        ESP["ESP32 Health Node<br/>MAX30102, MPU6050, DS18B20, OLED"]
+    end
+
+    UB -->|"HTTPS + WSS"| GW
+    AB -->|"HTTPS + WSS"| GW
+    ESP -->|"POST JSON / Bearer token"| GW
+    GW -->|"/api/v1/iot"| IOT
+    GW -->|"/api/v1/*"| EX
+    IOT -->|Prisma| PG
+    EX -->|Prisma| PG
+    IOT -.->|"Socket.IO rooms"| UB
+    IOT -.->|"Socket.IO admin room"| AB

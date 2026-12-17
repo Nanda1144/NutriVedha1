@@ -1,4 +1,4 @@
-export const FLUID_THEME_STORAGE_KEY = 'nv_fluid_theme_config_v5';
+export const FLUID_THEME_STORAGE_KEY = 'nv_fluid_theme_config_v6';
 export const FLUID_THEME_CHANNEL_NAME = 'nv_fluid_theme_channel';
 export const FLUID_THEME_SYNC_PARAM = 'nvTheme';
 
@@ -169,11 +169,11 @@ for (const key of Object.keys(DEFAULT_PAGE_THEMES)) {
 }
 
 export const DEFAULT_FLUID_CONFIG = {
-  version: 3,
+  version: 4,
   enabled: true,
   mode: 'cursor_and_auto', // 'cursor_and_auto' | 'cursor_only' | 'auto_only'
   cursorRainbow: false,
-  flowSpeed: 0.576,
+  flowSpeed: 0.36,
   fluidIntensity: 0.504,
   curlStrength: 17.28,
   splashForce: 0.648,

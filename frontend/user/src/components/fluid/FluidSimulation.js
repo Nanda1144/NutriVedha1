@@ -59,7 +59,7 @@ export class FluidSimulation {
       nextBurstDelay: 4.2 + Math.random() * 4.2,
       mode: initialOptions.mode || 'cursor_and_auto',
       cursorRainbow: initialOptions.cursorRainbow === true,
-      flowSpeed: initialOptions.flowSpeed ?? 0.576,
+      flowSpeed: initialOptions.flowSpeed ?? 0.36,
       fluidIntensity: initialOptions.fluidIntensity ?? 0.504,
       curlStrength: initialOptions.curlStrength ?? 17.28,
       splashForce: initialOptions.splashForce ?? 0.648,
@@ -114,12 +114,16 @@ export class FluidSimulation {
   }
 
   _createWanderer(offset) {
+    const turnRate = (Math.random() - 0.5) * 0.864;
+    const speed = 0.064 + Math.random() * 0.064;
     return {
       x: 0.14 + Math.random() * 0.72,
       y: 0.16 + Math.random() * 0.68,
       angle: Math.random() * Math.PI * 2,
-      turnRate: (Math.random() - 0.5) * 1.008,
-      speed: 0.072 + Math.random() * 0.072,
+      turnRate,
+      targetTurnRate: turnRate,
+      speed,
+      targetSpeed: speed,
       colorOffset: offset,
       retargetTimer: 1.3 + Math.random() * 2.0,
     };
@@ -163,12 +167,12 @@ export class FluidSimulation {
 
   _seedInitialGlow() {
     const spots = [
-      [0.18, 0.30, 172.8, 86.4, 0],
-      [0.82, 0.28, -172.8, 100.8, 1],
-      [0.28, 0.76, 129.6, -100.8, 2],
-      [0.74, 0.72, -129.6, -86.4, 3],
-      [0.52, 0.50, 158.4, -129.6, 1],
-      [0.38, 0.18, -172.8, 144.0, 2],
+      [0.18, 0.30, 103.68, 51.84, 0],
+      [0.82, 0.28, -103.68, 60.48, 1],
+      [0.28, 0.76, 77.76, -60.48, 2],
+      [0.74, 0.72, -77.76, -51.84, 3],
+      [0.52, 0.50, 95.04, -77.76, 1],
+      [0.38, 0.18, -103.68, 86.4, 2],
     ];
     for (const [x, y, vx, vy, idx] of spots) {
       const col = this.state.currentPalette[idx % this.state.currentPalette.length];
@@ -195,14 +199,18 @@ export class FluidSimulation {
     const isUserActive = msSinceMove < 650;
     const activityAttenuation = isUserActive ? 0.12 : 1.0;
 
+    const turnEase = 1 - Math.exp(-dt * 1.1);
+
     for (const w of this.wanderers) {
       w.retargetTimer -= dt;
       if (w.retargetTimer <= 0) {
-        w.retargetTimer = 1.2 + Math.random() * 2.0;
-        w.turnRate = (Math.random() - 0.5) * 1.152;
-        w.speed = 0.0576 + Math.random() * 0.072;
+        w.retargetTimer = 1.8 + Math.random() * 2.4;
+        w.targetTurnRate = (Math.random() - 0.5) * 0.864;
+        w.targetSpeed = 0.0512 + Math.random() * 0.064;
       }
 
+      w.turnRate += (w.targetTurnRate - w.turnRate) * turnEase;
+      w.speed += (w.targetSpeed - w.speed) * turnEase;
       w.angle += w.turnRate * dt * spd;
       const vxNorm = Math.cos(w.angle) * w.speed * spd;
       const vyNorm = Math.sin(w.angle) * w.speed * spd;

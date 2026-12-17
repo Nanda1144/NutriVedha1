@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant ESP as ESP32 Firmware
+    participant GW as API Gateway
+    participant IOT as IoT Service
+    participant DB as PostgreSQL
+    participant UI as User/Admin UI
+
+    ESP->>ESP: sample sensors, build JSON, set quality flags
+    ESP->>GW: POST /api/v1/iot/ingest (Bearer deviceToken)
+    GW->>IOT: POST /ingest (prefix stripped)
+    IOT->>IOT: deviceAuth (hash token), Zod validate, check idempotency
+    IOT->>DB: insert SensorReading (or return duplicate)
+    IOT->>DB: update device lastSeen / battery / firmware
+    IOT->>DB: insert HealthAlert(s) if thresholds crossed
+    IOT-->>UI: Socket.IO iot:vitals (user room)
+    IOT-->>UI: Socket.IO iot:device-status (user + admin rooms)
+    IOT-->>UI: Socket.IO iot:alert (user + admin rooms)
+    alt socket unavailable
+        UI->>GW: GET /api/v1/iot/devices/:id/latest
+        GW->>IOT: GET /devices/:id/latest
+        IOT->>DB: select latest reading
+        DB-->>IOT: reading
+        IOT-->>UI: reading (REST fallback, every 15 s)
+    end

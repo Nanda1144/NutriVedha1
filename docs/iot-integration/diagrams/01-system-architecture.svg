@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#2f5d50"/>
+    </marker>
+    <marker id="arrowDash" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#7a8a44"/>
+    </marker>
+    <style>
+      .box{fill:#ffffff;stroke:#c9d3c4;stroke-width:1.5;rx:12}
+      .boxAccent{fill:#eaf3ef;stroke:#2f5d50;stroke-width:1.5}
+      .boxWarn{fill:#f6efdc;stroke:#a98b3f}
+      .ttl{font-size:19px;font-weight:700;fill:#2f5d50}
+      .lbl{font-size:13px;fill:#3c4a44}
+      .sm{font-size:11px;fill:#6b7a72}
+      .flow{stroke:#2f5d50;stroke-width:1.8;fill:none}
+      .flowDash{stroke:#7a8a44;stroke-width:1.8;fill:none;stroke-dasharray:6 5}
+    </style>
+  </defs>
+  <rect x="0" y="0" width="960" height="640" fill="#fbf9f3"/>
+  <text x="480" y="40" text-anchor="middle" class="ttl">Diagram 1 - Overall System Architecture</text>
+
+  <!-- Browsers -->
+  <rect x="50" y="80" width="210" height="86" class="box"/>
+  <text x="155" y="112" text-anchor="middle" class="lbl" font-weight="700">User Browser</text>
+  <text x="155" y="132" text-anchor="middle" class="sm">React 19 + Vite</text>
+  <text x="155" y="150" text-anchor="middle" class="sm">Live vitals panel</text>
+
+  <rect x="50" y="190" width="210" height="86" class="box"/>
+  <text x="155" y="222" text-anchor="middle" class="lbl" font-weight="700">Admin Browser</text>
+  <text x="155" y="242" text-anchor="middle" class="sm">React admin console</text>
+  <text x="155" y="260" text-anchor="middle" class="sm">Device monitoring</text>
+
+  <!-- ESP32 -->
+  <rect x="700" y="110" width="210" height="120" class="boxAccent"/>
+  <text x="805" y="142" text-anchor="middle" class="lbl" font-weight="700">ESP32 Sensor Node</text>
+  <text x="805" y="164" text-anchor="middle" class="sm">MAX30102 / MPU6050</text>
+  <text x="805" y="182" text-anchor="middle" class="sm">DS18B20 / OLED</text>
+  <text x="805" y="200" text-anchor="middle" class="sm">Wi-Fi 2.4 GHz</text>
+  <text x="805" y="218" text-anchor="middle" class="sm">HTTPS + JSON</text>
+
+  <!-- Gateway -->
+  <rect x="330" y="250" width="300" height="90" class="boxAccent"/>
+  <text x="480" y="284" text-anchor="middle" class="lbl" font-weight="700">API Gateway</text>
+  <text x="480" y="306" text-anchor="middle" class="sm">Express + http-proxy :8080</text>
+  <text x="480" y="324" text-anchor="middle" class="sm">JWT forwarding, CORS, /api/v1</text>
+
+  <!-- IoT service -->
+  <rect x="230" y="400" width="250" height="120" class="box"/>
+  <text x="355" y="432" text-anchor="middle" class="lbl" font-weight="700">IoT Service :3012</text>
+  <text x="355" y="454" text-anchor="middle" class="sm">Ingest, device auth, pairing</text>
+  <text x="355" y="472" text-anchor="middle" class="sm">Idempotency, alerts</text>
+  <text x="355" y="490" text-anchor="middle" class="sm">Socket.IO rooms</text>
+  <text x="355" y="508" text-anchor="middle" class="sm">Prisma ORM</text>
+
+  <!-- Existing services -->
+  <rect x="560" y="400" width="250" height="120" class="box"/>
+  <text x="685" y="432" text-anchor="middle" class="lbl" font-weight="700">Existing Services</text>
+  <text x="685" y="454" text-anchor="middle" class="sm">auth 3001, user 3002,</text>
+  <text x="685" y="472" text-anchor="middle" class="sm">medical 3005, fitness 3009,</text>
+  <text x="685" y="490" text-anchor="middle" class="sm">analytics 3011 ...</text>
+
+  <!-- PostgreSQL -->
+  <rect x="370" y="565" width="250" height="55" class="boxWarn"/>
+  <text x="495" y="598" text-anchor="middle" class="lbl" font-weight="700">PostgreSQL</text>
+
+  <!-- Flows: browsers -> gateway -->
+  <path class="flow" marker-end="url(#arrow)" d="M260 123 C300 123 300 285 330 285"/>
+  <path class="flow" marker-end="url(#arrow)" d="M260 233 C300 233 300 305 330 305"/>
+  <text x="300" y="200" text-anchor="middle" class="sm">HTTPS / WSS</text>
+
+  <!-- ESP32 -> gateway -->
+  <path class="flow" marker-end="url(#arrow)" d="M700 200 C600 200 600 270 630 270"/>
+  <text x="655" y="235" text-anchor="middle" class="sm">POST JSON</text>
+
+  <!-- gateway -> services -->
+  <path class="flow" marker-end="url(#arrow)" d="M400 340 C400 370 355 370 355 400"/>
+  <text x="330" y="378" text-anchor="middle" class="sm">/api/v1/iot</text>
+  <path class="flow" marker-end="url(#arrow)" d="M560 340 C560 370 685 370 685 400"/>
+  <text x="650" y="378" text-anchor="middle" class="sm">/api/v1/*</text>
+
+  <!-- services -> postgres -->
+  <path class="flow" marker-end="url(#arrow)" d="M355 520 C355 548 450 548 470 565"/>
+  <path class="flow" marker-end="url(#arrow)" d="M685 520 C685 548 560 548 540 565"/>
+
+  <!-- realtime dashed -->
+  <path class="flowDash" marker-end="url(#arrowDash)" d="M230 460 C120 460 120 300 155 276"/>
+  <text x="95" y="360" text-anchor="middle" class="sm" fill="#7a8a44">Socket.IO</text>
+  <text x="95" y="376" text-anchor="middle" class="sm" fill="#7a8a44">(dev :3012)</text>
+
+  <text x="480" y="632" text-anchor="middle" class="sm">New components: IoT Service and its Socket.IO channel. Everything else already exists.</text>
+</svg>

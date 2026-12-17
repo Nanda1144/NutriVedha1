@@ -1,0 +1,28 @@
+flowchart LR
+    subgraph Sensors
+        M["MAX30102<br/>PPG HR/SpO2 0x57"]
+        MP["MPU6050<br/>6-axis 0x68"]
+        DS["DS18B20<br/>1-Wire GPIO4"]
+        BTN["Push button<br/>GPIO27"]
+        OLED["SSD1306<br/>OLED 0x3C"]
+        DIV["Battery divider<br/>GPIO34"]
+    end
+    subgraph Core
+        ESP["ESP32 DevKit V1<br/>3.3 V logic, Wi-Fi"]
+    end
+    subgraph Power
+        USB["USB 5 V"]
+        BAT["18650 + TP4056<br/>+ MT3608"]
+    end
+    CLOUD(["Wi-Fi AP / Cloud"])
+
+    M -->|I2C| ESP
+    MP -->|I2C| ESP
+    OLED -->|I2C| ESP
+    DS -->|1-Wire| ESP
+    BTN -->|GPIO| ESP
+    DIV -->|ADC| ESP
+    USB -->|5V_SYS| ESP
+    BAT -->|5V_SYS| ESP
+    ESP -->|HTTPS JSON| CLOUD
+    CLOUD -.->|status| ESP

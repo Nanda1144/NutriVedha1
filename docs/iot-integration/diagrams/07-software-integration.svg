@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#2f5d50"/>
+    </marker>
+    <marker id="ad" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#7a8a44"/>
+    </marker>
+    <style>
+      .layer{fill:#ffffff;stroke:#c9d3c4;stroke-width:1.5}
+      .svc{fill:#eaf3ef;stroke:#2f5d50;stroke-width:2}
+      .sub{fill:#ffffff;stroke:#9db3a8;stroke-width:1.2}
+      .data{fill:#f6efdc;stroke:#a98b3f;stroke-width:1.5}
+      .ttl{font-size:19px;font-weight:700;fill:#2f5d50}
+      .lbl{font-size:12px;fill:#3c4a44;font-weight:700}
+      .sm{font-size:10px;fill:#6b7a72}
+      .fl{stroke:#2f5d50;stroke-width:2;fill:none}
+      .fd{stroke:#7a8a44;stroke-width:1.8;fill:none;stroke-dasharray:6 5}
+    </style>
+  </defs>
+  <rect width="960" height="700" fill="#fbf9f3"/>
+  <text x="480" y="32" text-anchor="middle" class="ttl">Diagram 7 - Software Integration</text>
+
+  <!-- Frontend -->
+  <rect x="60" y="60" width="560" height="90" rx="10" class="layer"/>
+  <text x="80" y="84" class="lbl">Frontend (React 19 + TypeScript)</text>
+  <rect x="80" y="96" width="250" height="42" rx="6" class="sub"/>
+  <text x="205" y="115" text-anchor="middle" class="sm">User: LiveVitalsPanel / claim</text>
+  <text x="205" y="130" text-anchor="middle" class="sm">/health/live</text>
+  <rect x="350" y="96" width="250" height="42" rx="6" class="sub"/>
+  <text x="475" y="115" text-anchor="middle" class="sm">Admin: DeviceMonitorPage</text>
+  <text x="475" y="130" text-anchor="middle" class="sm">/admin/devices</text>
+
+  <!-- client -->
+  <rect x="60" y="175" width="560" height="80" rx="10" class="layer"/>
+  <text x="80" y="199" class="lbl">Client services</text>
+  <rect x="80" y="210" width="250" height="34" rx="6" class="sub"/>
+  <text x="205" y="232" text-anchor="middle" class="sm">iotService.ts (axios, JWT)</text>
+  <rect x="350" y="210" width="250" height="34" rx="6" class="sub"/>
+  <text x="475" y="232" text-anchor="middle" class="sm">useLiveVitals.ts (Socket.IO + poll)</text>
+
+  <!-- gateway -->
+  <rect x="60" y="280" width="560" height="60" rx="10" class="layer"/>
+  <text x="340" y="306" text-anchor="middle" class="lbl">API Gateway :8080</text>
+  <text x="340" y="326" text-anchor="middle" class="sm">/api/v1/iot -> :3012 (REST); WebSocket direct in dev</text>
+
+  <!-- IoT service -->
+  <rect x="60" y="365" width="560" height="150" rx="10" class="svc"/>
+  <text x="80" y="388" class="lbl">IoT Service :3012</text>
+  <rect x="80" y="398" width="160" height="46" rx="6" class="sub"/>
+  <text x="160" y="418" text-anchor="middle" class="sm">routes</text>
+  <text x="160" y="434" text-anchor="middle" class="sm">ingest / devices / alerts / admin</text>
+  <rect x="255" y="398" width="150" height="46" rx="6" class="sub"/>
+  <text x="330" y="418" text-anchor="middle" class="sm">security</text>
+  <text x="330" y="434" text-anchor="middle" class="sm">JWT + hashed device token</text>
+  <rect x="420" y="398" width="180" height="46" rx="6" class="sub"/>
+  <text x="510" y="418" text-anchor="middle" class="sm">alerts + realtime</text>
+  <text x="510" y="434" text-anchor="middle" class="sm">thresholds + Socket.IO rooms</text>
+  <rect x="80" y="454" width="520" height="44" rx="6" class="sub"/>
+  <text x="340" y="474" text-anchor="middle" class="sm">Zod validation | idempotency (deviceId + deviceReadingId) | serialize Decimal -> JSON</text>
+  <text x="340" y="490" text-anchor="middle" class="sm">functional core is testable: schemas, DTOs, alert rules</text>
+
+  <!-- Prisma -->
+  <rect x="60" y="540" width="560" height="50" rx="10" class="layer"/>
+  <text x="340" y="570" text-anchor="middle" class="lbl">Prisma ORM (@prisma/client)</text>
+
+  <!-- PostgreSQL -->
+  <rect x="60" y="615" width="560" height="55" rx="10" class="data"/>
+  <text x="340" y="642" text-anchor="middle" class="lbl">PostgreSQL</text>
+  <text x="340" y="660" text-anchor="middle" class="sm">devices, device_pairing_codes, sensor_readings, health_alerts, daily_health_summaries</text>
+
+  <!-- Device -->
+  <rect x="700" y="280" width="210" height="90" rx="10" class="svc"/>
+  <text x="805" y="308" text-anchor="middle" class="lbl">ESP32 Node</text>
+  <text x="805" y="328" text-anchor="middle" class="sm">firmware health_node.ino</text>
+  <text x="805" y="346" text-anchor="middle" class="sm">HTTPS JSON, device token</text>
+
+  <!-- arrows -->
+  <path class="fl" marker-end="url(#a)" d="M205 175 L205 205"/>
+  <path class="fl" marker-end="url(#a)" d="M475 175 L475 205"/>
+  <path class="fl" marker-end="url(#a)" d="M340 255 L340 280"/>
+  <path class="fl" marker-end="url(#a)" d="M340 340 L340 365"/>
+  <path class="fl" marker-end="url(#a)" d="M340 515 L340 540"/>
+  <path class="fl" marker-end="url(#a)" d="M340 590 L340 615"/>
+  <path class="fl" marker-end="url(#a)" d="M620 310 L700 310"/>
+  <text x="660" y="300" text-anchor="middle" class="sm">POST</text>
+  <path class="fd" marker-end="url(#ad)" d="M700 350 L620 366"/>
+  <text x="660" y="360" text-anchor="middle" class="sm" fill="#7a8a44">vitals</text>
+  <path class="fd" marker-end="url(#ad)" d="M510 365 L510 255"/>
+  <text x="530" y="340" class="sm" fill="#7a8a44">socket</text>
+
+  <text x="480" y="692" text-anchor="middle" class="sm">Reference code is kept outside the live build; copy into backend/services/iot and frontend src when integrating.</text>
+</svg>

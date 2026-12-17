@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 780" width="960" height="780" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#2f5d50"/>
+    </marker>
+    <marker id="ad" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L9,3 L0,6 z" fill="#7a8a44"/>
+    </marker>
+    <style>
+      .step{fill:#ffffff;stroke:#c9d3c4;stroke-width:1.5}
+      .key{fill:#eaf3ef;stroke:#2f5d50;stroke-width:1.8}
+      .data{fill:#f6efdc;stroke:#a98b3f;stroke-width:1.5}
+      .ttl{font-size:19px;font-weight:700;fill:#2f5d50}
+      .lbl{font-size:13px;fill:#3c4a44;font-weight:600}
+      .sm{font-size:10.5px;fill:#6b7a72}
+      .fl{stroke:#2f5d50;stroke-width:2;fill:none}
+      .fd{stroke:#7a8a44;stroke-width:1.8;fill:none;stroke-dasharray:6 5}
+      .num{fill:#2f5d50}
+      .numt{font-size:12px;fill:#ffffff;font-weight:700}
+    </style>
+  </defs>
+  <rect width="960" height="780" fill="#fbf9f3"/>
+  <text x="480" y="34" text-anchor="middle" class="ttl">Diagram 5 - Real-Time Data Flow</text>
+
+  <!-- boxes -->
+  <rect x="150" y="70" width="400" height="62" rx="10" class="step"/>
+  <text x="350" y="96" text-anchor="middle" class="lbl">1. ESP32 samples sensors + builds JSON</text>
+  <text x="350" y="116" text-anchor="middle" class="sm">100 Hz PPG, 50 Hz motion, valid flags, null on no-signal</text>
+
+  <rect x="150" y="165" width="400" height="62" rx="10" class="step"/>
+  <text x="350" y="191" text-anchor="middle" class="lbl">2. POST /api/v1/iot/ingest</text>
+  <text x="350" y="211" text-anchor="middle" class="sm">Authorization: Bearer &lt;deviceToken&gt;</text>
+
+  <rect x="150" y="260" width="400" height="62" rx="10" class="step"/>
+  <text x="350" y="286" text-anchor="middle" class="lbl">3. Gateway forwards to IoT service :3012</text>
+  <text x="350" y="306" text-anchor="middle" class="sm">prefix /api/v1/iot stripped</text>
+
+  <rect x="150" y="355" width="400" height="62" rx="10" class="key"/>
+  <text x="350" y="381" text-anchor="middle" class="lbl">4. deviceAuth + Zod + idempotency</text>
+  <text x="350" y="401" text-anchor="middle" class="sm">hash token, match deviceId, unique (device, readingId)</text>
+
+  <rect x="150" y="450" width="400" height="62" rx="10" class="data"/>
+  <text x="350" y="476" text-anchor="middle" class="lbl">5. PostgreSQL: insert SensorReading</text>
+  <text x="350" y="496" text-anchor="middle" class="sm">update device lastSeen / battery / firmware</text>
+
+  <rect x="150" y="545" width="400" height="62" rx="10" class="data"/>
+  <text x="350" y="571" text-anchor="middle" class="lbl">6. Evaluate thresholds -> HealthAlert</text>
+  <text x="350" y="591" text-anchor="middle" class="sm">wellness flags only, never a diagnosis</text>
+
+  <rect x="150" y="640" width="400" height="62" rx="10" class="key"/>
+  <text x="350" y="666" text-anchor="middle" class="lbl">7. Socket.IO emit</text>
+  <text x="350" y="686" text-anchor="middle" class="sm">iot:vitals / iot:device-status / iot:alert</text>
+
+  <rect x="150" y="730" width="400" height="42" rx="10" class="step"/>
+  <text x="350" y="756" text-anchor="middle" class="lbl">8. User / Admin UI updates live</text>
+
+  <!-- arrows -->
+  <path class="fl" marker-end="url(#a)" d="M350 132 L350 165"/>
+  <path class="fl" marker-end="url(#a)" d="M350 227 L350 260"/>
+  <path class="fl" marker-end="url(#a)" d="M350 322 L350 355"/>
+  <path class="fl" marker-end="url(#a)" d="M350 417 L350 450"/>
+  <path class="fl" marker-end="url(#a)" d="M350 512 L350 545"/>
+  <path class="fl" marker-end="url(#a)" d="M350 607 L350 640"/>
+  <path class="fl" marker-end="url(#a)" d="M350 702 L350 730"/>
+
+  <!-- rooms side -->
+  <rect x="630" y="640" width="280" height="100" rx="10" class="step"/>
+  <text x="770" y="668" text-anchor="middle" class="lbl">Socket.IO rooms</text>
+  <text x="770" y="690" text-anchor="middle" class="sm">user:&lt;userId&gt;  -> owner</text>
+  <text x="770" y="708" text-anchor="middle" class="sm">admin:devices -> admins</text>
+  <text x="770" y="726" text-anchor="middle" class="sm">joined from verified JWT</text>
+  <path class="fl" d="M550 671 L630 690"/>
+
+  <!-- alerts side -->
+  <rect x="630" y="545" width="280" height="62" rx="10" class="step"/>
+  <text x="770" y="571" text-anchor="middle" class="lbl">Alert examples</text>
+  <text x="770" y="591" text-anchor="middle" class="sm">HIGH_HR, LOW_SPO2, HIGH_TEMPERATURE</text>
+  <path class="fl" d="M550 576 L630 576"/>
+
+  <!-- fallback polling -->
+  <rect x="630" y="355" width="280" height="80" rx="10" class="step"/>
+  <text x="770" y="382" text-anchor="middle" class="lbl">Fallback if socket drops</text>
+  <text x="770" y="402" text-anchor="middle" class="sm">GET /devices/:id/latest</text>
+  <text x="770" y="420" text-anchor="middle" class="sm">every 15 s (REST is source of truth)</text>
+  <path class="fd" marker-end="url(#ad)" d="M550 386 L630 386"/>
+  <path class="fd" marker-end="url(#ad)" d="M770 435 L770 640"/>
+  <text x="838" y="540" text-anchor="middle" class="sm" fill="#7a8a44">poll</text>
+
+  <!-- latency note -->
+  <text x="480" y="778" text-anchor="middle" class="sm">End-to-end transport is sub-second; the ~15 s cadence is the device upload interval, not a network limit.</text>
+</svg>
