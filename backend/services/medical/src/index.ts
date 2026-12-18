@@ -1,30 +1,14 @@
-import express, { Request, Response } from 'express';
-import helmet from 'helmet';
-import cors from 'cors';
 import dotenv from 'dotenv';
+import { logger } from '@nutrivedha/shared';
+import { createApp } from './app.js';
 
 dotenv.config();
 
-const app = express();
-const PORT = process.env.PORT || 3005;
+const port = Number(process.env.MEDICAL_SERVICE_PORT ?? process.env.PORT ?? 3005);
+const app = createApp();
 
-app.use(helmet());
-app.use(cors());
-app.use(express.json());
-
-// Standard Health Check Endpoint
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({
-    service: 'medical',
-    status: 'UP',
-    port: PORT,
-    timestamp: new Date().toISOString(),
-    uptimeSeconds: Math.floor(process.uptime()),
-  });
-});
-
-app.listen(PORT, () => {
-  console.log(`[NutriVedha medical Service] Listening on port ${PORT}`);
+app.listen(port, () => {
+  logger.info('NutriVedha Medical Vault Service listening', { port, service: 'medical' });
 });
 
 export default app;

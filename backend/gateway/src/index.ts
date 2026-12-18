@@ -45,13 +45,32 @@ app.get('/health', (_req: Request, res: Response) => {
 const serviceTarget = (envName: string, fallback: string) =>
   (process.env[envName] || fallback).replace(/\/+$/, '');
 
-// Proxy routes mapping (each target can be overridden by a Render service URL)
-const services = [
+type ServiceRoute = { prefix: string; target: string; rewriteTo?: string };
+
+// Proxy routes mapping (each target can be overridden by a Render service URL).
+// More specific prefixes must be listed before generic prefixes.
+const services: ServiceRoute[] = [
   { prefix: '/api/v1/auth', target: serviceTarget('AUTH_SERVICE_URL', 'http://localhost:3001') },
   { prefix: '/api/v1/users', target: serviceTarget('USER_SERVICE_URL', 'http://localhost:3002') },
   { prefix: '/api/v1/ai', target: serviceTarget('AI_SERVICE_URL', 'http://localhost:3003') },
   { prefix: '/api/v1/medical', target: serviceTarget('MEDICAL_SERVICE_URL', 'http://localhost:3005') },
+
+  // Member 2 provider notifications go to the shared Notification service.
+  { prefix: '/api/v1/doctor/notifications', target: serviceTarget('NOTIFICATION_SERVICE_URL', 'http://localhost:3010'), rewriteTo: '/doctor/notifications' },
+  { prefix: '/api/v1/nutritionist/notifications', target: serviceTarget('NOTIFICATION_SERVICE_URL', 'http://localhost:3010'), rewriteTo: '/nutritionist/notifications' },
+
+  // Doctor portal preserves its /doctor mount on the Telemedicine & Doctor service.
+  { prefix: '/api/v1/doctor', target: serviceTarget('TELEMEDICINE_SERVICE_URL', 'http://localhost:3006'), rewriteTo: '/doctor' },
   { prefix: '/api/v1/telemedicine', target: serviceTarget('TELEMEDICINE_SERVICE_URL', 'http://localhost:3006') },
+
+  // Nutritionist portal preserves its /nutritionist mount.
+  { prefix: '/api/v1/nutritionist', target: serviceTarget('NUTRITIONIST_SERVICE_URL', 'http://localhost:3012'), rewriteTo: '/nutritionist' },
+
+  // Admin governance routes for Member 2 services.
+  { prefix: '/api/v1/admin/doctors', target: serviceTarget('TELEMEDICINE_SERVICE_URL', 'http://localhost:3006'), rewriteTo: '/admin/doctors' },
+  { prefix: '/api/v1/admin/appointments', target: serviceTarget('TELEMEDICINE_SERVICE_URL', 'http://localhost:3006'), rewriteTo: '/admin/appointments' },
+  { prefix: '/api/v1/admin/nutritionists', target: serviceTarget('NUTRITIONIST_SERVICE_URL', 'http://localhost:3012'), rewriteTo: '/admin/nutritionists' },
+
   { prefix: '/api/v1/marketplace', target: serviceTarget('MARKETPLACE_SERVICE_URL', 'http://localhost:3007') },
   { prefix: '/api/v1/orders', target: serviceTarget('ORDERS_SERVICE_URL', 'http://localhost:3008') },
   { prefix: '/api/v1/fitness', target: serviceTarget('FITNESS_SERVICE_URL', 'http://localhost:3009') },
@@ -59,13 +78,18 @@ const services = [
   { prefix: '/api/v1/analytics', target: serviceTarget('ANALYTICS_SERVICE_URL', 'http://localhost:3011') }
 ];
 
-services.forEach(({ prefix, target }) => {
+services.forEach(({ prefix, target, rewriteTo }) => {
   app.use(
     prefix,
     createProxyMiddleware({
       target,
       changeOrigin: true,
-      pathRewrite: (path) => path.replace(new RegExp('^' + prefix), ''),
+      pathRewrite: (path) => {
+        const rest = path.replace(new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '');
+        if (!rewriteTo) return rest;
+        if (!rest || rest === '/') return rewriteTo;
+        return rewriteTo + (rest.startsWith('/') ? rest : '/' + rest);
+      },
       on: {
         error: (err, req, res: any) => {
           console.error(`[Gateway Proxy Error] ${req.url} -> ${target}:`, err);
