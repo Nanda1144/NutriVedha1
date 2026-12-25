@@ -1,30 +1,24 @@
-import express, { Request, Response } from 'express';
-import helmet from 'helmet';
-import cors from 'cors';
-import dotenv from 'dotenv';
+import { closeDb, logger } from '@nutrivedha/shared';
+import { createApp } from './app.js';
 
-dotenv.config();
+process.env.SERVICE_NAME = 'notification';
+// PORT is not used: the root .env sets PORT=8080 for the gateway.
+const port = Number(process.env.NOTIFICATION_SERVICE_PORT ?? 3010);
 
-const app = express();
-const PORT = process.env.PORT || 3010;
+const server = createApp().listen(port, () => logger.info('listening', { port }));
 
-app.use(helmet());
-app.use(cors());
-app.use(express.json());
+server.on('error', (error) => {
+  logger.error('server failed to start', { error: error.message });
+  process.exit(1);
+});
 
-// Standard Health Check Endpoint
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({
-    service: 'notification',
-    status: 'UP',
-    port: PORT,
-    timestamp: new Date().toISOString(),
-    uptimeSeconds: Math.floor(process.uptime()),
+function shutdown(signal: string): void {
+  logger.info('shutting down', { signal });
+  server.close(() => {
+    closeDb().finally(() => process.exit(0));
   });
-});
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
 
-app.listen(PORT, () => {
-  console.log(`[NutriVedha notification Service] Listening on port ${PORT}`);
-});
-
-export default app;
+process.once('SIGINT', () => shutdown('SIGINT'));
+process.once('SIGTERM', () => shutdown('SIGTERM'));
