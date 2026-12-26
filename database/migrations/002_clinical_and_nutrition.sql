@@ -53,16 +53,16 @@ ALTER TABLE ai_requests ALTER COLUMN model_used TYPE VARCHAR(120);
 DO $$
 BEGIN
   -- Legacy initial_schema.sql required type/prompt/response columns that the new service does not populate.
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_requests' AND column_name = 'type') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ai_requests' AND column_name = 'type') THEN
     ALTER TABLE ai_requests ALTER COLUMN type DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_requests' AND column_name = 'prompt') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ai_requests' AND column_name = 'prompt') THEN
     ALTER TABLE ai_requests ALTER COLUMN prompt DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_requests' AND column_name = 'response') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ai_requests' AND column_name = 'response') THEN
     ALTER TABLE ai_requests ALTER COLUMN response DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_requests' AND column_name = 'used_live') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'ai_requests' AND column_name = 'used_live') THEN
     ALTER TABLE ai_requests ALTER COLUMN used_live SET DEFAULT FALSE;
   END IF;
 END $$;
@@ -86,10 +86,10 @@ CREATE TABLE IF NOT EXISTS diet_plans (
 -- Legacy columns from initial_schema.sql are made nullable for compatibility.
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'diet_plans' AND column_name = 'dosha_type') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'diet_plans' AND column_name = 'dosha_type') THEN
     ALTER TABLE diet_plans ALTER COLUMN dosha_type DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'diet_plans' AND column_name = 'plan_structure') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'diet_plans' AND column_name = 'plan_structure') THEN
     ALTER TABLE diet_plans ALTER COLUMN plan_structure DROP NOT NULL;
   END IF;
 END $$;
@@ -112,13 +112,13 @@ BEGIN
   LOOP
     EXECUTE format('ALTER TABLE diet_plans DROP CONSTRAINT %I', c.conname);
   END LOOP;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'diet_plans' AND column_name = 'health_snapshot') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'diet_plans' AND column_name = 'health_snapshot') THEN
     ALTER TABLE diet_plans ALTER COLUMN health_snapshot DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'diet_plans' AND column_name = 'meals') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'diet_plans' AND column_name = 'meals') THEN
     ALTER TABLE diet_plans ALTER COLUMN meals DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'diet_plans' AND column_name = 'status') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'diet_plans' AND column_name = 'status') THEN
     ALTER TABLE diet_plans ALTER COLUMN status DROP NOT NULL;
   END IF;
 END $$;
@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS saved_recipes (
 );
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'saved_recipes' AND column_name = 'instructions' AND data_type = 'text') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'saved_recipes' AND column_name = 'instructions' AND data_type = 'text') THEN
     ALTER TABLE saved_recipes ALTER COLUMN instructions TYPE JSONB USING to_jsonb(instructions);
   END IF;
 END $$;
@@ -155,13 +155,14 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'saved_recipes' AND column_name = 'dosha_affinity' AND data_type <> 'ARRAY'
+    WHERE table_schema = current_schema() AND table_name = 'saved_recipes' AND column_name = 'dosha_affinity' AND data_type <> 'ARRAY'
   ) THEN
     ALTER TABLE saved_recipes DROP COLUMN dosha_affinity;
     ALTER TABLE saved_recipes ADD COLUMN dosha_affinity TEXT[] DEFAULT ARRAY[]::TEXT[];
   END IF;
 END $$;
 ALTER TABLE saved_recipes ADD COLUMN IF NOT EXISTS recipe_id UUID;
+ALTER TABLE saved_recipes ADD COLUMN IF NOT EXISTS prep_time_minutes INTEGER;
 ALTER TABLE saved_recipes ADD COLUMN IF NOT EXISTS category VARCHAR(100);
 ALTER TABLE saved_recipes ADD COLUMN IF NOT EXISTS description TEXT;
 ALTER TABLE saved_recipes ADD COLUMN IF NOT EXISTS image_url TEXT;
@@ -217,10 +218,10 @@ ALTER TABLE medical_reports ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT 
 DO $$
 BEGIN
   -- Legacy medical_reports used a required free-text date column.
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'medical_reports' AND column_name = 'date') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'medical_reports' AND column_name = 'date') THEN
     ALTER TABLE medical_reports ALTER COLUMN date DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'medical_reports' AND column_name = 'created_at') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'medical_reports' AND column_name = 'created_at') THEN
     EXECUTE 'UPDATE medical_reports SET uploaded_at = created_at WHERE uploaded_at IS NULL';
   END IF;
 END $$;
@@ -332,33 +333,33 @@ ALTER TABLE doctor_profiles ADD COLUMN IF NOT EXISTS is_available BOOLEAN NOT NU
 ALTER TABLE doctor_profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'name') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'name') THEN
     ALTER TABLE doctor_profiles ALTER COLUMN name DROP NOT NULL;
     EXECUTE 'UPDATE doctor_profiles SET full_name = name WHERE (full_name IS NULL OR full_name = '''') AND name IS NOT NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'reg_number') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'reg_number') THEN
     ALTER TABLE doctor_profiles ALTER COLUMN reg_number DROP NOT NULL;
     EXECUTE 'UPDATE doctor_profiles SET registration_number = reg_number WHERE registration_number IS NULL AND reg_number IS NOT NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'user_id') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'user_id') THEN
     ALTER TABLE doctor_profiles ALTER COLUMN user_id DROP NOT NULL;
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'verified') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'verified') THEN
     EXECUTE 'UPDATE doctor_profiles SET verification_status = ''APPROVED'', approved_at = COALESCE(approved_at, created_at) WHERE verified = TRUE AND verification_status = ''NOT_SUBMITTED''';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'qualification') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'qualification') THEN
     EXECUTE 'UPDATE doctor_profiles SET qualifications = qualification WHERE (qualifications IS NULL OR qualifications = '''') AND qualification IS NOT NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'clinic_name') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'clinic_name') THEN
     EXECUTE 'UPDATE doctor_profiles SET hospital = clinic_name WHERE (hospital IS NULL OR hospital = '''') AND clinic_name IS NOT NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'fee') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'fee') THEN
     EXECUTE 'UPDATE doctor_profiles SET consultation_fee = fee WHERE consultation_fee = 0 AND fee IS NOT NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'experience') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'experience') THEN
     EXECUTE 'UPDATE doctor_profiles SET experience_years = COALESCE(NULLIF(regexp_replace(experience, ''[^0-9]'', '''', ''g''), '''')::int, 0) WHERE experience_years = 0 AND experience IS NOT NULL AND regexp_replace(experience, ''[^0-9]'', '''', ''g'') <> ''''';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'doctor_profiles' AND column_name = 'profile_image') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'doctor_profiles' AND column_name = 'profile_image') THEN
     EXECUTE 'UPDATE doctor_profiles SET avatar_url = profile_image WHERE avatar_url IS NULL AND profile_image IS NOT NULL';
   END IF;
 END $$;
@@ -430,7 +431,7 @@ BEGIN
   END LOOP;
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'doctor_availability' AND column_name = 'day_of_week'
+    WHERE table_schema = current_schema() AND table_name = 'doctor_availability' AND column_name = 'day_of_week'
       AND data_type IN ('smallint','integer','bigint')
   ) THEN
     ALTER TABLE doctor_availability ALTER COLUMN day_of_week TYPE VARCHAR(20)
@@ -441,21 +442,21 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'doctor_availability' AND column_name = 'start_time' AND data_type LIKE 'time%'
+    WHERE table_schema = current_schema() AND table_name = 'doctor_availability' AND column_name = 'start_time' AND data_type LIKE 'time%'
   ) THEN
     ALTER TABLE doctor_availability ALTER COLUMN start_time TYPE VARCHAR(10)
       USING to_char(start_time, 'HH24:MI');
   END IF;
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'doctor_availability' AND column_name = 'end_time' AND data_type LIKE 'time%'
+    WHERE table_schema = current_schema() AND table_name = 'doctor_availability' AND column_name = 'end_time' AND data_type LIKE 'time%'
   ) THEN
     ALTER TABLE doctor_availability ALTER COLUMN end_time TYPE VARCHAR(10)
       USING to_char(end_time, 'HH24:MI');
   END IF;
   IF EXISTS (
     SELECT 1 FROM information_schema.columns
-    WHERE table_name = 'doctor_availability' AND column_name = 'consultation_duration'
+    WHERE table_schema = current_schema() AND table_name = 'doctor_availability' AND column_name = 'consultation_duration'
   ) THEN
     EXECUTE 'UPDATE doctor_availability SET slot_minutes = consultation_duration WHERE consultation_duration BETWEEN 5 AND 240 AND slot_minutes = 30';
   END IF;
@@ -609,24 +610,24 @@ BEGIN
     EXECUTE format('ALTER TABLE appointments DROP CONSTRAINT %I', c.conname);
   END LOOP;
 
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'appointments' AND column_name = 'patient_user_id') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'patient_user_id') THEN
     ALTER TABLE appointments ALTER COLUMN patient_user_id DROP NOT NULL;
     EXECUTE 'UPDATE appointments SET user_id = patient_user_id WHERE user_id IS NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'appointments' AND column_name = 'doctor_profile_id') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'doctor_profile_id') THEN
     ALTER TABLE appointments ALTER COLUMN doctor_profile_id DROP NOT NULL;
     EXECUTE 'UPDATE appointments SET doctor_id = doctor_profile_id WHERE doctor_id IS NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'appointments' AND column_name = 'date') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'date') THEN
     ALTER TABLE appointments ALTER COLUMN "date" DROP NOT NULL;
     EXECUTE 'UPDATE appointments SET appointment_date = "date" WHERE "date" IS NOT NULL';
     EXECUTE 'UPDATE appointments SET appointment_time = "date"::timestamp AT TIME ZONE ''UTC'' WHERE appointment_time IS NULL';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'appointments' AND column_name = 'time') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'time') THEN
     ALTER TABLE appointments ALTER COLUMN "time" DROP NOT NULL;
     EXECUTE 'UPDATE appointments SET time_slot = "time" WHERE "time" IS NOT NULL AND (time_slot IS NULL OR time_slot = '''')';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'appointments' AND column_name = 'status') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'status') THEN
     ALTER TABLE appointments ALTER COLUMN status DROP NOT NULL;
     ALTER TABLE appointments ALTER COLUMN status SET DEFAULT 'PENDING';
     EXECUTE 'UPDATE appointments SET status = CASE status
@@ -636,7 +637,7 @@ BEGIN
       ELSE status END
       WHERE status IN (''Booked'',''RESCHEDULED'',''IN_PROGRESS'')';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'appointments' AND column_name = 'mode') THEN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'appointments' AND column_name = 'mode') THEN
     EXECUTE 'UPDATE appointments SET mode = CASE lower(mode)
       WHEN ''video'' THEN ''Video'' WHEN ''chat'' THEN ''Chat'' WHEN ''in-clinic'' THEN ''In-Clinic''
       ELSE mode END WHERE mode IS NOT NULL';
@@ -686,10 +687,12 @@ CREATE TABLE IF NOT EXISTS consultations (
     summary TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '',
     follow_up VARCHAR(255) NOT NULL DEFAULT '',
+    prescription_id UUID,
     prescription_ref VARCHAR(60),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE consultations ADD COLUMN IF NOT EXISTS prescription_id UUID;
 CREATE INDEX IF NOT EXISTS idx_consultations_doctor_date ON consultations(doctor_id, consultation_date DESC);
 CREATE INDEX IF NOT EXISTS idx_consultations_patient_date ON consultations(patient_id, consultation_date DESC);
 
@@ -713,6 +716,17 @@ CREATE TABLE IF NOT EXISTS prescriptions (
 CREATE INDEX IF NOT EXISTS idx_prescriptions_doctor ON prescriptions(doctor_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_prescriptions_patient ON prescriptions(patient_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_prescriptions_status ON prescriptions(doctor_id, status);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'consultations'::regclass AND conname = 'fk_consultations_prescription'
+  ) THEN
+    ALTER TABLE consultations
+      ADD CONSTRAINT fk_consultations_prescription
+      FOREIGN KEY (prescription_id) REFERENCES prescriptions(id) ON DELETE SET NULL;
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS prescription_medicines (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -749,7 +763,7 @@ CREATE TABLE IF NOT EXISTS nutritionist_profiles (
     state VARCHAR(100) NOT NULL DEFAULT '',
     languages TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     bio TEXT NOT NULL DEFAULT '',
-    availability TEXT NOT NULL DEFAULT '',
+    availability JSONB NOT NULL DEFAULT to_jsonb(''::text),
     notification_preferences JSONB NOT NULL DEFAULT '{"newAssignments":true,"consultations":true,"planReviews":true,"progressUpdates":true,"announcements":true}'::JSONB,
     verification_status VARCHAR(40) NOT NULL DEFAULT 'NOT_SUBMITTED'
         CHECK (verification_status IN ('NOT_SUBMITTED','PENDING','UNDER_REVIEW','APPROVED','REJECTED','ADDITIONAL_DOCUMENTS','SUSPENDED','INACTIVE')),
@@ -762,6 +776,21 @@ CREATE TABLE IF NOT EXISTS nutritionist_profiles (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+ALTER TABLE nutritionist_profiles ADD COLUMN IF NOT EXISTS availability JSONB NOT NULL DEFAULT to_jsonb(''::text);
+ALTER TABLE nutritionist_profiles ADD COLUMN IF NOT EXISTS notification_preferences JSONB NOT NULL DEFAULT '{"newAssignments":true,"consultations":true,"planReviews":true,"progressUpdates":true,"announcements":true}'::JSONB;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'nutritionist_profiles'
+      AND column_name = 'availability' AND data_type <> 'jsonb'
+  ) THEN
+    ALTER TABLE nutritionist_profiles ALTER COLUMN availability DROP DEFAULT;
+    ALTER TABLE nutritionist_profiles ALTER COLUMN availability TYPE JSONB
+      USING to_jsonb(COALESCE(availability::text, ''));
+    ALTER TABLE nutritionist_profiles ALTER COLUMN availability SET DEFAULT to_jsonb(''::text);
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_nutritionist_profiles_status ON nutritionist_profiles(verification_status);
 CREATE INDEX IF NOT EXISTS idx_nutritionist_profiles_specialization ON nutritionist_profiles(specialization);
 CREATE INDEX IF NOT EXISTS idx_nutritionist_profiles_full_name ON nutritionist_profiles(full_name);
@@ -970,6 +999,17 @@ CREATE TABLE IF NOT EXISTS recipes (
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_name ON recipes(lower(name));
 CREATE INDEX IF NOT EXISTS idx_recipes_category ON recipes(category);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'saved_recipes'::regclass AND conname = 'fk_saved_recipes_recipe'
+  ) THEN
+    ALTER TABLE saved_recipes
+      ADD CONSTRAINT fk_saved_recipes_recipe
+      FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE SET NULL;
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS nutrition_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1040,7 +1080,7 @@ BEGIN
   FOREACH tbl IN ARRAY tables LOOP
     IF EXISTS (
       SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = tbl AND column_name = 'updated_at'
+      WHERE table_schema = current_schema() AND table_name = tbl AND column_name = 'updated_at'
     ) THEN
       EXECUTE format('DROP TRIGGER IF EXISTS trg_%s_updated_at ON %I', tbl, tbl);
       EXECUTE format(

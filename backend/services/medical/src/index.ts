@@ -1,14 +1,22 @@
-import dotenv from 'dotenv';
-import { logger } from '@nutrivedha/shared';
+import { logger, registerGracefulShutdown } from '@nutrivedha/shared';
+import { config } from './config/env.js';
 import { createApp } from './app.js';
 
-dotenv.config();
+process.env.SERVICE_NAME = process.env.SERVICE_NAME || config.serviceName;
 
-const port = Number(process.env.MEDICAL_SERVICE_PORT ?? process.env.PORT ?? 3005);
 const app = createApp();
-
-app.listen(port, () => {
-  logger.info('NutriVedha Medical Vault Service listening', { port, service: 'medical' });
+const server = app.listen(config.port, () => {
+  logger.info('NutriVedha Medical Vault Service listening', {
+    port: config.port,
+    service: config.serviceName,
+  });
 });
+
+server.on('error', (error: Error) => {
+  logger.error('HTTP server error', { service: config.serviceName, error: error.message });
+  process.exit(1);
+});
+
+registerGracefulShutdown(server, config.serviceName);
 
 export default app;

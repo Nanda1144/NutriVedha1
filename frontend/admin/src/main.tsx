@@ -1,5 +1,6 @@
-import React, { StrictMode } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { VercelAnalytics } from '@shared';
 import App from './App';
 import './styles/index.css';
 
@@ -12,5 +13,6 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <App />
+    <VercelAnalytics />
   </StrictMode>
 );

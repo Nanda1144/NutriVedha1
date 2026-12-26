@@ -3,7 +3,7 @@
 ## 1. Engine & Strategy
 - **Engine**: PostgreSQL 16 (Relational OLTP).
 - **Identifier Strategy**: `UUIDv4` generated via PostgreSQL `gen_random_uuid()` for all primary keys to guarantee collision resistance across distributed environments.
-- **Data Access Approach**: Consistent PostgreSQL data-access layer using **Prisma ORM** as the primary schema definition & type generator, backed by clean raw SQL migration scripts (`database/migrations/*.sql`) for production version control.
+- **Data Access Approach**: Consistent PostgreSQL data-access layer using parameterized `pg` queries, backed by production SQL migration scripts (`database/migrations/*.sql`). `database/schema/schema.prisma` is retained only as a historical documentation/IDE reference and is not a runtime dependency; the SQL migration runner is authoritative.
 - **Character Encoding & Timezone**: `UTF-8` character encoding, `UTC` timestamps stored as `TIMESTAMPTZ`.
 
 ---
@@ -40,12 +40,15 @@ Every table is owned by exactly **one** backend microservice. Cross-service writ
 ---
 
 ## 4. Transaction Management & Concurrency
-- **ACID Transactions**: Workflows that touch multiple related records within a service (e.g., placing an order, decrementing stock, creating payment record, appending tracking milestone) execute inside a PostgreSQL `SERIALIZABLE` or `READ COMMITTED` transaction block using `prisma.$transaction` or explicit `BEGIN ... COMMIT`.
+- **ACID Transactions**: Workflows that touch multiple related records within a service (e.g., placing an order, decrementing stock, creating payment record, appending tracking milestone) execute inside a PostgreSQL `SERIALIZABLE` or `READ COMMITTED` transaction block using parameterized `pg` queries or the shared explicit `BEGIN ... COMMIT` transaction helper.
 - **Optimistic Locking**: Inventory updates utilize version checks (`WHERE stock >= requested_quantity`) to prevent race conditions during high-concurrency checkouts.
 
 ---
 
 ## 5. Backup, Restore & Maintenance Plan
-- **Daily Automated Backups**: `pg_dump` compressed snapshots stored in encrypted off-site cloud storage with 30-day retention.
-- **Point-in-Time Recovery (PITR)**: Write-Ahead Logging (WAL) archiving enabled for continuous backup, allowing recovery to any specific second.
+- **Encrypted Logical Backups**: `npm run --prefix backend db:backup` creates a custom-format `pg_dump`, encrypts it with AES-256-GCM using `BACKUP_ENCRYPTION_KEY`, writes a SHA-256 manifest, and verifies the archive before publishing it for encrypted off-site storage (30-day baseline retention).
+- **Guarded Restore**: `npm run --prefix backend db:restore -- --file <backup.dump.enc> --confirm-database <database>` validates manifest/ciphertext/plaintext checksums, decrypts to a pipe only, blocks same-database/accidental non-empty restores, and verifies restored tables.
+- **Point-in-Time Recovery (PITR)**: Write-Ahead Logging (WAL) archiving/continuous backup is not provided by the logical-backup script and must be enabled and restore-tested with the production PostgreSQL provider or self-managed PITR setup.
+- **Medical Key Rotation**: `npm run --prefix backend medical:rotate-keys` (dry run) and `-- --apply` rotate versioned medical envelope keys in controlled batches; keep old keys until retention expires.
 - **Routine Maintenance**: Automated weekly `VACUUM ANALYZE` on high-churn tables (`notifications`, `tracking_events`, `audit_logs`).
+- **Authoritative Procedure**: See `docs/deployment/backup-and-key-recovery-runbook.md` for commands, warnings, evidence, and escrow requirements.

@@ -5,13 +5,73 @@ import {
   badRequest,
   getAuth,
   parseOrThrow,
-  parsePagination,
   sendCreated,
   sendOk,
 } from '@nutrivedha/shared';
 import * as aiService from '../services/ai.service.js';
 import type { LlmAdapter } from '../adapters/llm.adapter.js';
-import { savedRecipeSchema, signLanguageSchema } from '../schemas/ai.schemas.js';
+import {
+  foodsQuerySchema,
+  generateDietPlanRequestSchema,
+  recommendRecipesRequestSchema,
+  savedRecipeSchema,
+  signLanguageSchema,
+} from '../schemas/ai.schemas.js';
+
+function firstDefined(...values: unknown[]): unknown {
+  return values.find((value) => value !== undefined && value !== null && value !== '');
+}
+
+function parseOptionalBoolean(value: unknown, fieldName: string): boolean | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+    if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+  }
+  throw badRequest(`${fieldName} must be a boolean.`);
+}
+
+function screeningConsent(body: Record<string, unknown>): boolean {
+  const saveRequested = parseOptionalBoolean(
+    firstDefined(body.saveToVault, body.saveReport, body.saveToMedicalVault),
+    'saveToVault',
+  );
+  const consentGiven = parseOptionalBoolean(
+    firstDefined(body.consentToSave, body.consent, body.medicalVaultConsent),
+    'consentToSave',
+  );
+  if (saveRequested !== undefined && consentGiven !== undefined && saveRequested !== consentGiven) {
+    throw badRequest('saveToVault and consentToSave must agree.');
+  }
+  return Boolean(saveRequested ?? consentGiven ?? false);
+}
+
+const paginationQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    offset: z.coerce.number().int().min(0).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).max(100).optional(),
+  })
+  .strict();
+
+const assistantRequestSchema = z.object({
+  message: z.string().trim().min(1).max(2000),
+  conversationId: z.string().trim().min(1).max(128).optional(),
+});
+
+function resolvePagination(query: unknown): { page: number; limit: number; offset: number } {
+  const parsed = parseOrThrow(paginationQuerySchema, query);
+  const limit = parsed.limit ?? parsed.pageSize ?? 20;
+  const offset = parsed.offset ?? ((parsed.page ?? 1) - 1) * limit;
+  if (parsed.offset !== undefined && parsed.page !== undefined && parsed.offset !== (parsed.page - 1) * limit) {
+    throw badRequest('offset must match page and limit.');
+  }
+  const page = parsed.page ?? Math.floor(offset / limit) + 1;
+  return { page, limit, offset };
+}
 
 export function createAiController(llm: LlmAdapter | null) {
   const scan = async (req: Request, res: Response) => {
@@ -33,6 +93,7 @@ export function createAiController(llm: LlmAdapter | null) {
 
   const screenings = async (req: Request, res: Response) => {
     const auth = getAuth(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
     const image = req.file
       ? {
           buffer: req.file.buffer,
@@ -41,33 +102,58 @@ export function createAiController(llm: LlmAdapter | null) {
           size: req.file.size,
         }
       : undefined;
-    const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : undefined;
-    if (!image && !imageUrl) throw badRequest('Provide an image file or imageUrl.');
-    const symptoms = String(req.body?.symptoms ?? 'Image-based Ayurvedic screening').trim();
-    const result = await aiService.scanSymptoms(
+    const rawReference = firstDefined(
+      body.imageRef,
+      body.uploadRef,
+      body.secureUploadRef,
+      body.uploadReference,
+      body.imageReference,
+      body.secureUploadReference,
+      body.imageUrl,
+    );
+    const imageRef = typeof rawReference === 'string' ? rawReference : undefined;
+    if (rawReference !== undefined && !imageRef) {
+      throw badRequest('Secure upload reference must be a string.');
+    }
+    if (!image && !imageRef) {
+      throw badRequest('Provide an image file or an approved secure upload reference.');
+    }
+    if (image && imageRef) {
+      throw badRequest('Provide either an image file or a secure upload reference, not both.');
+    }
+    const rawSymptoms = typeof body.symptoms === 'string' ? body.symptoms.trim() : '';
+    const symptoms = rawSymptoms.length < 3 ? 'Image-based Ayurvedic screening' : rawSymptoms;
+    const saveToVault = screeningConsent(body);
+    const result = await aiService.screenImage(
       auth.userId,
-      { symptoms: symptoms.length < 3 ? 'Image-based Ayurvedic screening' : symptoms, image, imageUrl },
+      { symptoms, image, imageRef, saveToVault },
       llm,
     );
+    await activity(auth.userId, 'AI_SCREENING_COMPLETED', {
+      requestId: result.id,
+      isFallback: result.isFallback,
+      savedToVault: result.savedToVault,
+    });
     sendCreated(res, result);
   };
 
   const history = async (req: Request, res: Response) => {
     const auth = getAuth(req);
-    const { limit, offset, page } = parsePagination(req.query as Record<string, unknown>);
+    const { page, limit, offset } = resolvePagination(req.query);
     const { items, total } = await aiService.listScanHistory(auth.userId, limit, offset);
-    sendOk(res, items, 200, { total, page, limit, offset });
+    sendOk(res, items, 200, {
+      total,
+      page,
+      pageSize: limit,
+      limit,
+      offset,
+      totalPages: Math.ceil(total / limit),
+    });
   };
 
   const assistant = async (req: Request, res: Response) => {
     const auth = getAuth(req);
-    const body = parseOrThrow(
-      z.object({
-        message: z.string().min(1).max(2000),
-        conversationId: z.string().optional(),
-      }).strict(),
-      req.body,
-    );
+    const body = parseOrThrow(assistantRequestSchema, req.body);
     const result = await aiService.assistant(auth.userId, body, llm);
     sendOk(res, result);
   };
@@ -81,23 +167,23 @@ export function createAiController(llm: LlmAdapter | null) {
 
   const listSignLanguage = async (req: Request, res: Response) => {
     const auth = getAuth(req);
-    const results = await aiService.listSignLanguageResults(auth.userId);
-    sendOk(res, results, 200, { total: results.length });
+    const { page, limit, offset } = resolvePagination(req.query);
+    const { items, total } = await aiService.listSignLanguageResults(auth.userId, limit, offset);
+    sendOk(res, items, 200, {
+      total,
+      page,
+      pageSize: limit,
+      limit,
+      offset,
+      totalPages: Math.ceil(total / limit),
+    });
   };
 
   const generateDiet = async (req: Request, res: Response) => {
     const auth = getAuth(req);
-    const body = parseOrThrow(
-      z.object({
-        targetDosha: z.string().min(1),
-        budgetWeeklyINR: z.coerce.number().positive(),
-        dietaryPreference: z.string().max(100).optional(),
-        allergies: z.array(z.string()).optional(),
-      }),
-      req.body,
-    );
+    const body = parseOrThrow(generateDietPlanRequestSchema, req.body);
     const result = await aiService.generateDietPlan(auth.userId, body, llm);
-    await activity(auth.userId, 'DIET_PLAN_GENERATED', { planId: result.id });
+    await activity(auth.userId, 'DIET_PLAN_GENERATED', { planId: result.id, isFallback: result.isFallback });
     sendCreated(res, result);
   };
 
@@ -108,25 +194,32 @@ export function createAiController(llm: LlmAdapter | null) {
   };
 
   const recommendRecipes = async (req: Request, res: Response) => {
-    const source = req.method === 'POST' ? req.body : req.query;
-    const ingredients = Array.isArray(source?.ingredients)
-      ? source.ingredients.map(String)
-      : typeof source?.ingredients === 'string'
-        ? source.ingredients.split(',').map((part: string) => part.trim()).filter(Boolean)
-        : undefined;
-    const recipes = await aiService.recommendRecipes({
-      dosha: typeof source?.dosha === 'string' ? source.dosha : typeof source?.targetDosha === 'string' ? source.targetDosha : undefined,
-      ingredients,
-      dietaryPreference: typeof source?.dietaryPreference === 'string' ? source.dietaryPreference : undefined,
-      limit: source?.limit ? Number(source.limit) : undefined,
+    const auth = getAuth(req);
+    const source = req.method === 'POST' ? (req.body ?? {}) : (req.query ?? {});
+    const body = parseOrThrow(recommendRecipesRequestSchema, source);
+    const recipes = await aiService.recommendRecipes(auth.userId, {
+      dosha: body.dosha ?? body.targetDosha,
+      ingredients: body.ingredients,
+      allergies: body.allergies,
+      dietaryPreference: body.dietaryPreference,
+      category: body.category,
+      limit: body.limit,
     });
     sendOk(res, recipes, 200, { total: recipes.length });
   };
 
   const listSavedRecipes = async (req: Request, res: Response) => {
     const auth = getAuth(req);
-    const recipes = await aiService.listSavedRecipes(auth.userId);
-    sendOk(res, recipes, 200, { total: recipes.length });
+    const { page, limit, offset } = resolvePagination(req.query);
+    const { items, total } = await aiService.listSavedRecipes(auth.userId, limit, offset);
+    sendOk(res, items, 200, {
+      total,
+      page,
+      pageSize: limit,
+      limit,
+      offset,
+      totalPages: Math.ceil(total / limit),
+    });
   };
 
   const saveRecipe = async (req: Request, res: Response) => {
@@ -137,12 +230,30 @@ export function createAiController(llm: LlmAdapter | null) {
   };
 
   const listFoods = async (req: Request, res: Response) => {
-    const foods = await aiService.listFoods({
-      query: typeof req.query.query === 'string' ? req.query.query : typeof req.query.search === 'string' ? req.query.search : undefined,
-      category: typeof req.query.category === 'string' ? req.query.category : undefined,
-      limit: req.query.limit ? Number(req.query.limit) : undefined,
+    const parsed = parseOrThrow(foodsQuerySchema, req.query ?? {});
+    const limit = parsed.limit ?? parsed.pageSize ?? 50;
+    const offset = parsed.offset ?? ((parsed.page ?? 1) - 1) * limit;
+    if (parsed.offset !== undefined && parsed.page !== undefined && parsed.offset !== (parsed.page - 1) * limit) {
+      throw badRequest('offset must match page and limit.');
+    }
+    const page = parsed.page ?? Math.floor(offset / limit) + 1;
+    const { items, total } = await aiService.listFoods({
+      query: parsed.query ?? parsed.search,
+      category: parsed.category,
+      maxCalories: parsed.maxCalories,
+      minProtein: parsed.minProtein,
+      sort: parsed.sort,
+      limit,
+      offset,
     });
-    sendOk(res, foods, 200, { total: foods.length });
+    sendOk(res, items, 200, {
+      total,
+      page,
+      pageSize: limit,
+      limit,
+      offset,
+      totalPages: Math.ceil(total / limit),
+    });
   };
 
   const getFood = async (req: Request, res: Response) => {

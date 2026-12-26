@@ -3,6 +3,27 @@
 > Generated from a read-only code audit of `v0.0.1_User_Admin_module`.
 > This file also records the remediation applied afterwards (backend syntax fixes,
 > scripts/seed, and duplicate-code removal).
+>
+> **Current status addendum — 26 December 2026:** The as-built snapshot below is
+> historical and its Member 2 backend/frontend-wiring conclusions are superseded by
+> the delivered User/Admin backend module and regression suite. Current evidence:
+> `backend/` builds across gateway + shared + all services; all seven frontend
+> production builds pass; `npm audit` reports **0 vulnerabilities**; **51 / 51
+> backend tests pass** against real PostgreSQL with isolated schemas; Member 2
+> checklist is **80 / 80 (100%)**; direct
+> `/api/v1/nutritionist/notifications` Gateway routing, query-safe logging, encrypted
+> backup/restore, medical key rotation, and canonical Member 2 environment-variable
+> alignment (`AI_PROVIDER_*`, `MEDICAL_*`, ports/tokens/URLs) are implemented and
+> tested; local backup/restore and rotation rehearsals passed. Security audit
+> remediations cover `requirePermission` fail-closed behavior, doctor
+> availability/patient boundaries/private document validation, AI-plan concurrency,
+> and regular diet-plan locking. See
+> `docs/testing/member2-integration-test-report.md` (v1.3) for the full matrix and
+> `docs/deployment/production-readiness-audit-2026-12-26.md` for production
+> readiness (**NO-GO pending deployment-level verification** of production
+> PITR/off-site backup, key escrow, live provider/Gateway smoke tests, deployment
+> configuration, and review/merge). Live provider delivery, Docker fresh-init, and
+> deployed URLs remain outside the locally verified scope.
 
 ---
 

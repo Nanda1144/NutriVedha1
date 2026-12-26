@@ -1,43 +1,44 @@
 import express, { Express, Request, Response } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import {
   badRequest,
   db,
   errorMiddleware,
   notFoundMiddleware,
   requestIdMiddleware,
+  requestLoggerMiddleware,
 } from '@nutrivedha/shared';
+import { config } from './config/env.js';
 import { createReportRouter } from './routes/report.routes.js';
 import { createInternalRouter } from './routes/internal.routes.js';
-
-dotenv.config();
 
 export function createApp(): Express {
   const app = express();
   app.set('trust proxy', 1);
 
   app.use(helmet());
-  const origins = (process.env.CORS_ALLOWED_ORIGINS ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-  app.use(cors({ origin: origins.length ? origins : true, credentials: true }));
+  app.use(cors({ origin: config.corsOrigins.length ? config.corsOrigins : false, credentials: true }));
+  // Internal AI screening saves carry a base64-encoded image up to 5 MB.
+  app.use('/internal/medical/reports/ai-screening', express.json({ limit: '8mb' }));
+  app.use('/internal/reports/ai-screening', express.json({ limit: '8mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
   app.use(requestIdMiddleware);
+  app.use(requestLoggerMiddleware);
 
-  const port = Number(process.env.MEDICAL_SERVICE_PORT ?? process.env.PORT ?? 3005);
   app.get('/health', async (_req: Request, res: Response) => {
     const dbHealthy = await db.healthCheck();
+    res.setHeader('Cache-Control', 'no-store');
     res.status(dbHealthy ? 200 : 503).json({
-      service: 'medical',
+      service: config.serviceName,
       status: dbHealthy ? 'UP' : 'DEGRADED',
-      port,
+      port: config.port,
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor(process.uptime()),
       db: dbHealthy ? 'UP' : 'DOWN',
+      storage: config.storageProvider,
+      encryptionKeyVersion: config.encryptionKeyVersion,
     });
   });
 

@@ -4,9 +4,13 @@ import type { ApiKeyPool } from './keyPool.js';
 
 export type ChatRole = 'system' | 'user' | 'assistant';
 
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 export interface ChatMessage {
   role: ChatRole;
-  content: string;
+  content: string | ChatContentPart[];
 }
 
 export interface ChatCompletionRequest {
@@ -14,6 +18,13 @@ export interface ChatCompletionRequest {
   model?: string;
   temperature?: number;
   maxTokens?: number;
+}
+
+export interface ChatCompletionOptions {
+  /** Extra caller cancellation signal, e.g. when an HTTP client disconnects. */
+  signal?: AbortSignal;
+  /** Overrides config.timeoutMs for this request; expiration is not retried. */
+  timeoutMs?: number;
 }
 
 export interface ChatCompletionResult {
@@ -24,7 +35,7 @@ export interface ChatCompletionResult {
 }
 
 export interface FreeLLMClient {
-  chat(request: ChatCompletionRequest): Promise<ChatCompletionResult>;
+  chat(request: ChatCompletionRequest, options?: ChatCompletionOptions): Promise<ChatCompletionResult>;
 }
 
 interface CompletionPayload {
@@ -116,7 +127,10 @@ function mapHttpError(status: number, body: string, retryAfterMs?: number): Free
 }
 
 export function createFreeLLMClient(pool: ApiKeyPool, config: AiServiceConfig): FreeLLMClient {
-  async function chat(request: ChatCompletionRequest): Promise<ChatCompletionResult> {
+  async function chat(
+    request: ChatCompletionRequest,
+    options: ChatCompletionOptions = {},
+  ): Promise<ChatCompletionResult> {
     return pool.execute(async (lease) => {
       const url = `${config.baseUrl}/chat/completions`;
       const body: Record<string, unknown> = {
@@ -131,56 +145,93 @@ export function createFreeLLMClient(pool: ApiKeyPool, config: AiServiceConfig): 
         body.max_tokens = request.maxTokens;
       }
 
+      const timeoutMs = options.timeoutMs ?? config.timeoutMs;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
 
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${lease.secret.reveal()}`,
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
-      } catch {
-        if (controller.signal.aborted) {
-          throw new FreeLLMError('timeout', 'FreeLLM request timed out.', undefined, config.timeoutMs);
+      const externalSignal = options.signal;
+      const onExternalAbort = (): void => controller.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          externalSignal.addEventListener('abort', onExternalAbort, { once: true });
         }
-        throw new FreeLLMError('network', 'FreeLLM request failed due to a network error.');
-      } finally {
-        clearTimeout(timeout);
       }
 
-      if (!response.ok) {
-        const errorBody = await readErrorBody(response);
-        throw mapHttpError(
-          response.status,
-          errorBody,
-          parseRetryAfter(response.headers.get('retry-after')),
-        );
-      }
+      // A caller-imposed budget (options.timeoutMs) or cancellation should not
+      // trigger pool retries, which would exceed the caller's deadline.
+      const abortIsFinal = options.timeoutMs !== undefined || externalSignal !== undefined;
 
-      let payload: CompletionPayload;
       try {
-        payload = (await response.json()) as CompletionPayload;
-      } catch {
-        throw new FreeLLMError('server', 'FreeLLM returned an invalid JSON response.', response.status);
-      }
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${lease.secret.reveal()}`,
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
+        } catch {
+          if (controller.signal.aborted) {
+            throw new FreeLLMError(
+              'timeout',
+              timedOut ? 'FreeLLM request timed out.' : 'FreeLLM request was aborted.',
+              undefined,
+              timeoutMs,
+              abortIsFinal ? false : undefined,
+            );
+          }
+          throw new FreeLLMError('network', 'FreeLLM request failed due to a network error.');
+        }
 
-      const content = extractContent(payload.choices?.[0]?.message?.content);
-      if (content === null) {
-        throw new FreeLLMError('server', 'FreeLLM returned an unexpected response shape.', response.status);
-      }
+        if (!response.ok) {
+          const errorBody = await readErrorBody(response);
+          throw mapHttpError(
+            response.status,
+            errorBody,
+            parseRetryAfter(response.headers.get('retry-after')),
+          );
+        }
 
-      return {
-        content,
-        model: typeof payload.model === 'string' ? payload.model : request.model ?? config.model,
-        keyId: lease.id,
-        routedVia: response.headers.get('x-routed-via') ?? undefined,
-      };
+        let payload: CompletionPayload;
+        try {
+          payload = (await response.json()) as CompletionPayload;
+        } catch {
+          if (controller.signal.aborted) {
+            throw new FreeLLMError(
+              'timeout',
+              timedOut ? 'FreeLLM request timed out.' : 'FreeLLM request was aborted.',
+              undefined,
+              timeoutMs,
+              abortIsFinal ? false : undefined,
+            );
+          }
+          throw new FreeLLMError('server', 'FreeLLM returned an invalid JSON response.', response.status);
+        }
+
+        const content = extractContent(payload.choices?.[0]?.message?.content);
+        if (content === null) {
+          throw new FreeLLMError('server', 'FreeLLM returned an unexpected response shape.', response.status);
+        }
+
+        return {
+          content,
+          model: typeof payload.model === 'string' ? payload.model : request.model ?? config.model,
+          keyId: lease.id,
+          routedVia: response.headers.get('x-routed-via') ?? undefined,
+        };
+      } finally {
+        clearTimeout(timer);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+      }
     });
   }
 

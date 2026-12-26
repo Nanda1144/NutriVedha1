@@ -41,6 +41,14 @@ export function canonicalMode(value: unknown): CanonicalMode {
   return 'Video';
 }
 
+export function parseConsultationMode(value: unknown): CanonicalMode {
+  const raw = String(value ?? '').trim().toLowerCase().replace(/[_/-]+/g, ' ').replace(/\s+/g, ' ');
+  if (['video', 'video consultation', 'video call', 'online', 'teleconsultation'].includes(raw)) return 'Video';
+  if (['in person', 'in clinic', 'in clinic visit', 'clinic', 'offline', 'physical'].includes(raw)) return 'In-Clinic';
+  if (['chat', 'audio chat', 'audio', 'audio video chat', 'audio consultation'].includes(raw)) return 'Chat';
+  throw badRequest('consultationMode must be VIDEO, IN_PERSON, CHAT, or a supported mode.');
+}
+
 export function userMode(mode: unknown): 'Video Consultation' | 'In-Clinic Visit' | 'Audio/Chat' {
   const canonical = canonicalMode(mode);
   if (canonical === 'In-Clinic') return 'In-Clinic Visit';
@@ -93,12 +101,13 @@ export function patientReference(id: string): string {
 
 export function normalizeTime(value: unknown): string {
   const raw = String(value ?? '').trim().toLowerCase();
-  const match = raw.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+  const match = raw.match(/^(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(am|pm)?$/);
   if (!match) throw badRequest('Time must be in HH:MM or h:mm AM/PM format.');
   let hour = Number(match[1]);
   const minute = Number(match[2] ?? '0');
-  const meridiem = match[3];
-  if (minute > 59) throw badRequest('Invalid minutes in time.');
+  const second = Number(match[3] ?? '0');
+  const meridiem = match[4];
+  if (minute > 59 || second > 59) throw badRequest('Invalid minutes in time.');
   if (meridiem) {
     if (hour < 1 || hour > 12) throw badRequest('Invalid hour in 12-hour time.');
     if (meridiem === 'pm' && hour !== 12) hour += 12;
@@ -189,7 +198,7 @@ export function mapDoctorProfile(row: Record<string, any>) {
     fullName: row.full_name ?? '',
     email: row.email ?? '',
     mobile: row.mobile ?? '',
-    avatarUrl: row.avatar_url ?? undefined,
+    avatarUrl: row.avatar_url ?? '',
     specialization: row.specialization ?? '',
     qualifications: row.qualifications ?? '',
     registrationNumber: row.registration_number ?? '',
@@ -215,7 +224,11 @@ export function mapDoctorVerificationStatus(status: unknown): string {
   return raw;
 }
 
-export function maskDoctorForPublic(row: Record<string, any>, availability: Record<string, any>[]) {
+export function maskDoctorForPublic(
+  row: Record<string, any>,
+  availability: Record<string, any>[],
+  computed?: { availableDays: string[]; availableSlots: string[] },
+) {
   const active = availability.filter((slot) => Boolean(slot.is_active));
   const days = Array.from(new Set(active.map((slot) => slot.day_of_week)));
   const slots: string[] = [];
@@ -239,17 +252,14 @@ export function maskDoctorForPublic(row: Record<string, any>, availability: Reco
     languages: Array.isArray(row.languages) ? row.languages : [],
     about: row.bio ?? '',
     clinicAddress: [row.clinic_address, row.city, row.state].filter(Boolean).join(', '),
-    avatarUrl: row.avatar_url ?? undefined,
-    availableDays: days,
-    availableSlots: slots,
+    avatarUrl: row.avatar_url ?? '',
+    availableDays: computed ? computed.availableDays : days,
+    availableSlots: computed ? computed.availableSlots : slots,
   };
 }
 
 export async function resolveDoctorForUser(userId: string): Promise<Record<string, any>> {
-  const row = await db.one(
-    `SELECT * FROM doctor_profiles WHERE user_id::text = $1 OR id::text = $1 ORDER BY (user_id::text = $1) DESC LIMIT 1`,
-    [userId],
-  );
+  const row = await db.one(`SELECT * FROM doctor_profiles WHERE user_id::text = $1 LIMIT 1`, [userId]);
   if (!row) throw notFound('Doctor profile not found. Complete registration first.');
   return row;
 }

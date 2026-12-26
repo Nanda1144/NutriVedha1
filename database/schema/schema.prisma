@@ -1,493 +1,1195 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
-generator client {
-  provider = "prisma-client-js"
+model activity_events {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String?  @db.Uuid
+  event_name String   @db.VarChar(100)
+  event_data Json?
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users?   @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+
+  @@index([created_at(sort: Desc)], map: "idx_activity_events_created")
+  @@index([event_name, created_at(sort: Desc)], map: "idx_activity_events_name_created")
+  @@index([user_id], map: "idx_activity_events_user_id")
 }
 
-// ----------------------------------------------------
-// 1. Auth Service
-// ----------------------------------------------------
-
-model Role {
-  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name            String           @unique @db.VarChar(50)
-  description     String?
-  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  rolePermissions RolePermission[]
-  users           User[]
-
-  @@map("roles")
+model admin_accounts {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username       String           @unique @db.VarChar(100)
+  email          String           @unique @db.VarChar(255)
+  password_hash  String           @db.VarChar(255)
+  display_name   String           @db.VarChar(150)
+  role           String           @default("Admin") @db.VarChar(50)
+  is_active      Boolean          @default(true)
+  last_login_at  DateTime?        @db.Timestamptz(6)
+  created_at     DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime         @default(now()) @db.Timestamptz(6)
+  refresh_tokens refresh_tokens[]
 }
 
-model Permission {
-  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code            String           @unique @db.VarChar(100)
-  description     String?
-  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  rolePermissions RolePermission[]
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ai_generated_plan_reviews {
+  id                                                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                                               String                 @unique @default(dbgenerated("('AI-PLAN-'::text || upper(substr(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))")) @db.VarChar(60)
+  patient_id                                         String                 @db.Uuid
+  nutritionist_id                                    String?                @db.Uuid
+  goal                                               String                 @default("Balanced Nutrition") @db.VarChar(100)
+  status                                             String                 @default("AI Generated") @db.VarChar(30)
+  model                                              String                 @default("deterministic-nutrition-engine") @db.VarChar(120)
+  confidence                                         Decimal                @default(85) @db.Decimal(5, 2)
+  explanation                                        String                 @default("")
+  recommendations                                    Json                   @default("[]")
+  daily_targets                                      Json                   @default("{\"fat\": 60, \"carbs\": 250, \"fibre\": 30, \"protein\": 120, \"calories\": 2000, \"waterLitres\": 2.5}")
+  meals                                              Json                   @default("{}")
+  comments                                           String                 @default("")
+  generated_at                                       DateTime               @default(now()) @db.Timestamptz(6)
+  reviewed_at                                        DateTime?              @db.Timestamptz(6)
+  reviewed_by                                        String?                @db.Uuid
+  created_at                                         DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at                                         DateTime               @default(now()) @db.Timestamptz(6)
+  nutritionist_profiles                              nutritionist_profiles? @relation(fields: [nutritionist_id], references: [id], onUpdate: NoAction)
+  users_ai_generated_plan_reviews_patient_idTousers  users                  @relation("ai_generated_plan_reviews_patient_idTousers", fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_ai_generated_plan_reviews_reviewed_byTousers users?                 @relation("ai_generated_plan_reviews_reviewed_byTousers", fields: [reviewed_by], references: [id], onUpdate: NoAction)
 
-  @@map("permissions")
+  @@index([nutritionist_id], map: "idx_ai_plan_reviews_nutritionist")
+  @@index([patient_id], map: "idx_ai_plan_reviews_patient")
+  @@index([status, generated_at(sort: Desc)], map: "idx_ai_plan_reviews_status")
 }
 
-model RolePermission {
-  roleId       String     @map("role_id") @db.Uuid
-  permissionId String     @map("permission_id") @db.Uuid
-  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
-
-  @@id([roleId, permissionId])
-  @@map("role_permissions")
-}
-
-model User {
-  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email          String          @unique @db.VarChar(255)
-  phone          String?         @unique @db.VarChar(20)
-  passwordHash   String          @map("password_hash") @db.VarChar(255)
-  fullName       String          @map("full_name") @db.VarChar(150)
-  roleId         String          @map("role_id") @db.Uuid
-  isActive       Boolean         @default(true) @map("is_active")
-  isVerified     Boolean         @default(false) @map("is_verified")
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  role           Role            @relation(fields: [roleId], references: [id])
-  refreshTokens  RefreshToken[]
-  profile        UserProfile?
-  addresses      UserAddress[]
-  preferences    UserPreference?
-  medicalReports MedicalReport[]
-  aiRequests     AiRequest[]
-  dietPlans      DietPlan[]
-  savedRecipes   SavedRecipe[]
-  appointments   Appointment[]
-  wishlists      Wishlist[]
-  cart           Cart?
-  orders         Order[]
-  fitnessLogs    FitnessLog[]
-  notifications  Notification[]
-  activityEvents ActivityEvent[]
-
-  @@index([email])
-  @@index([roleId])
-  @@map("users")
-}
-
-model AdminAccount {
-  id           String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  username     String         @unique @db.VarChar(100)
-  email        String         @unique @db.VarChar(255)
-  passwordHash String         @map("password_hash") @db.VarChar(255)
-  displayName  String         @map("display_name") @db.VarChar(150)
-  role         String         @default("Admin") @db.VarChar(50)
-  isActive     Boolean        @default(true) @map("is_active")
-  lastLoginAt  DateTime?      @map("last_login_at") @db.Timestamptz
-  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  refreshTokens RefreshToken[]
-
-  @@map("admin_accounts")
-}
-
-model RefreshToken {
-  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId       String?       @map("user_id") @db.Uuid
-  adminId      String?       @map("admin_id") @db.Uuid
-  tokenHash    String        @unique @map("token_hash") @db.VarChar(255)
-  expiresAt    DateTime      @map("expires_at") @db.Timestamptz
-  isRevoked    Boolean       @default(false) @map("is_revoked")
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
-
-  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  admin        AdminAccount? @relation(fields: [adminId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([adminId])
-  @@map("refresh_tokens")
-}
-
-// ----------------------------------------------------
-// 2. User Service
-// ----------------------------------------------------
-
-model UserProfile {
-  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId         String    @unique @map("user_id") @db.Uuid
-  gender         String?   @db.VarChar(20)
-  dateOfBirth    DateTime? @map("date_of_birth") @db.Date
-  heightCm       Decimal?  @map("height_cm") @db.Decimal(5, 2)
-  weightKg       Decimal?  @map("weight_kg") @db.Decimal(5, 2)
-  primaryDosha   String?   @map("primary_dosha") @db.VarChar(20)
-  secondaryDosha String?   @map("secondary_dosha") @db.VarChar(20)
-  bloodGroup     String?   @map("blood_group") @db.VarChar(10)
-  avatarUrl      String?   @map("avatar_url")
-  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("user_profiles")
-}
-
-model UserAddress {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId       String   @map("user_id") @db.Uuid
-  addressLine1 String   @map("address_line1") @db.VarChar(255)
-  addressLine2 String?  @map("address_line2") @db.VarChar(255)
-  city         String   @db.VarChar(100)
-  state        String   @db.VarChar(100)
-  postalCode   String   @map("postal_code") @db.VarChar(20)
-  country      String   @default("India") @db.VarChar(100)
-  isDefault    Boolean  @default(false) @map("is_default")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  orders       Order[]
-
-  @@index([userId])
-  @@map("user_addresses")
-}
-
-model UserPreference {
-  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId             String   @unique @map("user_id") @db.Uuid
-  emailNotifications Boolean  @default(true) @map("email_notifications")
-  smsNotifications   Boolean  @default(false) @map("sms_notifications")
-  pushNotifications  Boolean  @default(true) @map("push_notifications")
-  dietaryPreference  String?  @default("Vegetarian") @map("dietary_preference") @db.VarChar(50)
-  allergies          String[] @default([])
-  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("user_preferences")
-}
-
-// ----------------------------------------------------
-// 3. Medical Service
-// ----------------------------------------------------
-
-model MedicalReport {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId        String   @map("user_id") @db.Uuid
-  reportTitle   String   @map("report_title") @db.VarChar(200)
-  reportType    String   @map("report_type") @db.VarChar(100)
-  encryptedData String   @map("encrypted_data")
-  iv            String   @db.VarChar(64)
-  authTag       String   @map("auth_tag") @db.VarChar(64)
-  fileReference String?  @map("file_reference")
-  fileSizeBytes BigInt?  @map("file_size_bytes")
-  uploadedAt    DateTime @default(now()) @map("uploaded_at") @db.Timestamptz
-
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("medical_reports")
-}
-
-// ----------------------------------------------------
-// 4. AI Service
-// ----------------------------------------------------
-
-model AiRequest {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId        String?  @map("user_id") @db.Uuid
-  requestType   String   @map("request_type") @db.VarChar(50)
-  inputSymptoms String?  @map("input_symptoms")
-  imageUrl      String?  @map("image_url")
-  aiResponse    Json     @map("ai_response")
-  modelUsed     String   @map("model_used") @db.VarChar(50)
-  isFallback    Boolean  @default(false) @map("is_fallback")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@index([userId])
-  @@map("ai_requests")
-}
-
-model DietPlan {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId        String   @map("user_id") @db.Uuid
-  doshaType     String   @map("dosha_type") @db.VarChar(50)
-  budgetLimit   Decimal? @map("budget_limit") @db.Decimal(10, 2)
-  planStructure Json     @map("plan_structure")
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("diet_plans")
-}
-
-model SavedRecipe {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId        String   @map("user_id") @db.Uuid
-  recipeTitle   String   @map("recipe_title") @db.VarChar(200)
-  ingredients   Json
-  instructions  String
-  doshaAffinity String?  @map("dosha_affinity") @db.VarChar(50)
-  savedAt       DateTime @default(now()) @map("saved_at") @db.Timestamptz
-
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("saved_recipes")
-}
-
-// ----------------------------------------------------
-// 5. Telemedicine Service
-// ----------------------------------------------------
-
-model DoctorProfile {
-  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name               String        @db.VarChar(150)
-  specialization     String        @db.VarChar(150)
-  experienceYears    Int           @default(1) @map("experience_years")
-  registrationNumber String        @unique @map("registration_number") @db.VarChar(100)
-  consultationFee    Decimal       @map("consultation_fee") @db.Decimal(10, 2)
-  rating             Decimal       @default(5.0) @db.Decimal(3, 2)
-  isAvailable        Boolean       @default(true) @map("is_available")
-  avatarUrl          String?       @map("avatar_url")
-  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  appointments       Appointment[]
-
-  @@map("doctor_profiles")
-}
-
-model Appointment {
-  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId           String        @map("user_id") @db.Uuid
-  doctorId         String        @map("doctor_id") @db.Uuid
-  appointmentTime  DateTime      @map("appointment_time") @db.Timestamptz
-  status           String        @default("REQUESTED") @db.VarChar(50)
-  consultationType String        @default("VIDEO") @map("consultation_type") @db.VarChar(50)
-  meetingUrl       String?       @map("meeting_url")
-  notes            String?
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  doctor           DoctorProfile @relation(fields: [doctorId], references: [id])
-
-  @@index([userId])
-  @@index([doctorId])
-  @@map("appointments")
-}
-
-// ----------------------------------------------------
-// 6. Marketplace Service
-// ----------------------------------------------------
-
-model ProductCategory {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name        String    @unique @db.VarChar(100)
-  slug        String    @unique @db.VarChar(100)
-  description String?
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  products    Product[]
-
-  @@map("product_categories")
-}
-
-model Product {
-  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  categoryId    String          @map("category_id") @db.Uuid
-  title         String          @db.VarChar(200)
-  description   String
-  price         Decimal         @db.Decimal(10, 2)
-  stockQuantity Int             @default(0) @map("stock_quantity")
-  unit          String          @default("grams") @db.VarChar(50)
-  originRegion  String?         @map("origin_region") @db.VarChar(100)
-  isOrganic     Boolean         @default(true) @map("is_organic")
-  isActive      Boolean         @default(true) @map("is_active")
-  imageUrl      String?         @map("image_url")
-  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  category      ProductCategory @relation(fields: [categoryId], references: [id])
-  wishlists     Wishlist[]
-  orderItems    OrderItem[]
-
-  @@index([categoryId])
-  @@index([price])
-  @@map("products")
-}
-
-model Wishlist {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
-  productId String   @map("product_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, productId])
-  @@map("wishlists")
-}
-
-model Cart {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String   @unique @map("user_id") @db.Uuid
-  items     Json     @default("[]")
-  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@map("carts")
-}
-
-// ----------------------------------------------------
-// 7. Orders Service
-// ----------------------------------------------------
-
-model Order {
-  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderNumber       String          @unique @map("order_number") @db.VarChar(50)
-  userId            String          @map("user_id") @db.Uuid
-  deliveryAddressId String          @map("delivery_address_id") @db.Uuid
-  totalAmount       Decimal         @map("total_amount") @db.Decimal(10, 2)
-  discountAmount    Decimal         @default(0) @map("discount_amount") @db.Decimal(10, 2)
-  finalAmount       Decimal         @map("final_amount") @db.Decimal(10, 2)
-  status            String          @default("PENDING") @db.VarChar(50)
-  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-
-  user              User            @relation(fields: [userId], references: [id])
-  deliveryAddress   UserAddress     @relation(fields: [deliveryAddressId], references: [id])
-  items             OrderItem[]
-  payment           Payment?
-  trackingEvents    TrackingEvent[]
-
-  @@index([userId])
-  @@index([status])
-  @@map("orders")
-}
-
-model OrderItem {
-  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderId   String  @map("order_id") @db.Uuid
-  productId String  @map("product_id") @db.Uuid
-  quantity  Int
-  unitPrice Decimal @map("unit_price") @db.Decimal(10, 2)
-  subtotal  Decimal @db.Decimal(10, 2)
-
-  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product   Product @relation(fields: [productId], references: [id])
-
-  @@index([orderId])
-  @@map("order_items")
-}
-
-model Payment {
-  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderId              String    @unique @map("order_id") @db.Uuid
-  transactionReference String    @unique @map("transaction_reference") @db.VarChar(100)
-  paymentGateway       String    @map("payment_gateway") @db.VarChar(50)
-  amount               Decimal   @db.Decimal(10, 2)
-  currency             String    @default("INR") @db.VarChar(10)
-  status               String    @default("PENDING") @db.VarChar(50)
-  paidAt               DateTime? @map("paid_at") @db.Timestamptz
-  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
-
-  order                Order     @relation(fields: [orderId], references: [id])
-
-  @@map("payments")
-}
-
-model TrackingEvent {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orderId   String   @map("order_id") @db.Uuid
-  milestone String   @db.VarChar(50)
-  location  String?  @db.VarChar(150)
-  notes     String?
-  eventTime DateTime @default(now()) @map("event_time") @db.Timestamptz
-
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@index([orderId])
-  @@map("tracking_events")
-}
-
-// ----------------------------------------------------
-// 8. Fitness Service
-// ----------------------------------------------------
-
-model FitnessLog {
+model ai_requests {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId          String   @map("user_id") @db.Uuid
-  routineName     String   @map("routine_name") @db.VarChar(150)
-  routineType     String   @map("routine_type") @db.VarChar(50)
-  durationMinutes Int      @map("duration_minutes")
-  caloriesBurned  Int?     @map("calories_burned")
-  completedAt     DateTime @default(now()) @map("completed_at") @db.Timestamptz
+  user_id         String?  @db.Uuid
+  request_type    String   @db.VarChar(50)
+  input_symptoms  String?
+  input_text      String?
+  image_url       String?
+  ai_response     Json
+  model_used      String   @db.VarChar(120)
+  is_fallback     Boolean  @default(false)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  image_file_name String?  @db.VarChar(255)
+  image_file_type String?  @db.VarChar(100)
+  image_file_size Int?
+  conversation_id String?  @db.Uuid
+  metadata        Json?
+  users           users?   @relation(fields: [user_id], references: [id], onUpdate: NoAction)
 
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("fitness_logs")
+  @@index([conversation_id], map: "idx_ai_requests_conversation")
+  @@index([request_type], map: "idx_ai_requests_type")
+  @@index([user_id, created_at(sort: Desc)], map: "idx_ai_requests_user_created")
+  @@index([user_id], map: "idx_ai_requests_user_id")
 }
 
-// ----------------------------------------------------
-// 9. Notification Service
-// ----------------------------------------------------
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model announcements {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title           String    @db.VarChar(200)
+  message         String
+  type            String    @default("INFO") @db.VarChar(30)
+  is_published    Boolean   @default(false)
+  target_audience String    @default("ALL") @db.VarChar(50)
+  starts_at       DateTime? @db.Timestamptz(6)
+  ends_at         DateTime? @db.Timestamptz(6)
+  created_by      String?   @db.VarChar(100)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
 
-model Notification {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String?  @map("user_id") @db.Uuid
-  title     String   @db.VarChar(200)
-  message   String
-  category  String   @default("GENERAL") @db.VarChar(50)
-  isRead    Boolean  @default(false) @map("is_read")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("notifications")
+  @@index([is_published, created_at(sort: Desc)], map: "idx_announcements_published")
 }
 
-// ----------------------------------------------------
-// 10. Analytics Service
-// ----------------------------------------------------
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model appointments {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String          @db.Uuid
+  doctor_id           String          @db.Uuid
+  appointment_time    DateTime        @db.Timestamptz(6)
+  status              String?         @default("PENDING") @db.VarChar(50)
+  consultation_type   String          @default("VIDEO") @db.VarChar(50)
+  meeting_url         String?
+  notes               String?
+  created_at          DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime        @default(now()) @db.Timestamptz(6)
+  reference           String?         @unique(map: "uniq_appointments_reference") @db.VarChar(60)
+  appointment_date    DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date
+  time_slot           String          @default("") @db.VarChar(40)
+  mode                String          @default("Video") @db.VarChar(30)
+  reason              String?
+  fee                 Decimal         @default(0) @db.Decimal(10, 2)
+  payment_status      String          @default("PENDING") @db.VarChar(30)
+  meeting_link        String?
+  rejection_reason    String?
+  rejected_at         DateTime?       @db.Timestamptz(6)
+  reschedule_note     String?
+  proposed_date       DateTime?       @db.Date
+  proposed_time       String?         @db.VarChar(40)
+  requested_at        DateTime        @default(now()) @db.Timestamptz(6)
+  confirmed_at        DateTime?       @db.Timestamptz(6)
+  completed_at        DateTime?       @db.Timestamptz(6)
+  cancelled_at        DateTime?       @db.Timestamptz(6)
+  cancellation_reason String?
+  doctor_profiles     doctor_profiles @relation(fields: [doctor_id], references: [id], onUpdate: NoAction)
+  users               users           @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  consultations       consultations[]
 
-model AuditLog {
-  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  serviceName    String   @map("service_name") @db.VarChar(50)
-  actorType      String   @map("actor_type") @db.VarChar(50)
-  actorId        String   @map("actor_id") @db.VarChar(100)
-  action         String   @db.VarChar(100)
-  targetResource String   @map("target_resource") @db.VarChar(100)
-  targetId       String?  @map("target_id") @db.VarChar(100)
-  metadata       Json?
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  @@index([serviceName, createdAt(sort: Desc)])
-  @@map("audit_logs")
+  @@index([doctor_id, appointment_date(sort: Desc)], map: "idx_appointments_doctor_date")
+  @@index([doctor_id], map: "idx_appointments_doctor_id")
+  @@index([doctor_id, status], map: "idx_appointments_doctor_status")
+  @@index([user_id, appointment_date(sort: Desc)], map: "idx_appointments_patient_date")
+  @@index([status, appointment_date(sort: Desc)], map: "idx_appointments_status")
+  @@index([user_id], map: "idx_appointments_user_id")
 }
 
-model ActivityEvent {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String?  @map("user_id") @db.Uuid
-  eventName String   @map("event_name") @db.VarChar(100)
-  eventData Json?    @map("event_data")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+model audit_logs {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  service_name    String   @db.VarChar(50)
+  actor_type      String   @db.VarChar(50)
+  actor_id        String   @db.VarChar(100)
+  action          String   @db.VarChar(100)
+  target_resource String   @db.VarChar(100)
+  target_id       String?  @db.VarChar(100)
+  metadata        Json?
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  actor_role      String?  @db.VarChar(50)
+  target_type     String?  @db.VarChar(100)
+  description     String   @default("")
+  ip_address      String?  @db.VarChar(100)
+  user_agent      String?
+  timestamp       DateTime @default(now()) @db.Timestamptz(6)
 
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@index([userId])
-  @@map("activity_events")
+  @@index([action], map: "idx_audit_logs_action")
+  @@index([actor_id], map: "idx_audit_logs_actor")
+  @@index([created_at(sort: Desc)], map: "idx_audit_logs_created")
+  @@index([service_name, created_at(sort: Desc)], map: "idx_audit_logs_service")
+  @@index([timestamp(sort: Desc)], map: "idx_audit_logs_timestamp")
 }
 
-model SystemSetting {
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model banners {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title         String    @db.VarChar(200)
+  subtitle      String    @default("") @db.VarChar(300)
+  target_url    String    @default("")
+  image_url     String    @default("")
+  status        String    @default("DRAFT") @db.VarChar(20)
+  placement     String    @default("HERO") @db.VarChar(30)
+  priority      Int       @default(0)
+  display_order Int       @default(0)
+  start_date    DateTime? @db.Timestamptz(6)
+  end_date      DateTime? @db.Timestamptz(6)
+  created_by    String?   @db.VarChar(100)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([status, priority(sort: Desc)], map: "idx_banners_status")
+}
+
+model carts {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @unique @db.Uuid
+  items      Json     @default("[]")
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model consultations {
+  id                                                         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference                                                  String          @unique @default(dbgenerated("('CON-'::text || upper(substr(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 10)))")) @db.VarChar(60)
+  appointment_id                                             String?         @db.Uuid
+  appointment_ref                                            String?         @db.VarChar(60)
+  doctor_id                                                  String          @db.Uuid
+  patient_id                                                 String          @db.Uuid
+  consultation_date                                          DateTime        @default(now()) @db.Timestamptz(6)
+  date                                                       DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date
+  mode                                                       String          @default("Video") @db.VarChar(30)
+  summary                                                    String          @default("")
+  notes                                                      String          @default("")
+  follow_up                                                  String          @default("") @db.VarChar(255)
+  prescription_id                                            String?         @db.Uuid
+  prescription_ref                                           String?         @db.VarChar(60)
+  created_at                                                 DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at                                                 DateTime        @default(now()) @db.Timestamptz(6)
+  appointments                                               appointments?   @relation(fields: [appointment_id], references: [id], onUpdate: NoAction)
+  doctor_profiles                                            doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                                                      users           @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  prescriptions_consultations_prescription_idToprescriptions prescriptions?  @relation("consultations_prescription_idToprescriptions", fields: [prescription_id], references: [id], onUpdate: NoAction, map: "fk_consultations_prescription")
+  prescriptions_prescriptions_consultation_idToconsultations prescriptions[] @relation("prescriptions_consultation_idToconsultations")
+
+  @@index([doctor_id, consultation_date(sort: Desc)], map: "idx_consultations_doctor_date")
+  @@index([patient_id, consultation_date(sort: Desc)], map: "idx_consultations_patient_date")
+}
+
+model diet_plans {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String   @db.Uuid
+  dosha_type        String?  @db.VarChar(50)
+  budget_limit      Decimal? @db.Decimal(10, 2)
+  plan_structure    Json?
+  is_active         Boolean  @default(true)
+  created_at        DateTime @default(now()) @db.Timestamptz(6)
+  title             String   @default("Personalized Ayurvedic Diet Plan") @db.VarChar(255)
+  target_dosha      String   @default("Vata") @db.VarChar(50)
+  budget_weekly_inr Decimal  @default(0) @db.Decimal(10, 2)
+  weekly_plan       Json     @default("[]")
+  grocery_list      Json     @default("[]")
+  doctor_verified   Boolean  @default(false)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  users             users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_diet_plans_user_created")
+  @@index([user_id], map: "idx_diet_plans_user_id")
+}
+
+model dietary_profiles {
+  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_user_id        String                 @unique @db.Uuid
+  nutritionist_id        String?                @db.Uuid
+  height_cm              Decimal                @default(0) @db.Decimal(6, 2)
+  weight_kg              Decimal                @default(0) @db.Decimal(6, 2)
+  activity_level         String                 @default("Moderately active") @db.VarChar(40)
+  allergies              String[]               @default([])
+  intolerances           String[]               @default([])
+  dislikes               String[]               @default([])
+  restrictions           String[]               @default([])
+  preferred_cuisines     String[]               @default([])
+  meal_timings           Json                   @default("{\"lunch\": \"13:00\", \"dinner\": \"19:30\", \"breakfast\": \"08:00\"}")
+  water_intake_litres    Decimal                @default(2.5) @db.Decimal(5, 2)
+  goals                  String[]               @default([])
+  health_conditions      String[]               @default([])
+  clinician_restrictions String[]               @default([])
+  notes                  String                 @default("")
+  created_at             DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at             DateTime               @default(now()) @db.Timestamptz(6)
+  nutritionist_profiles  nutritionist_profiles? @relation(fields: [nutritionist_id], references: [id], onUpdate: NoAction)
+  users                  users                  @relation(fields: [patient_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([nutritionist_id], map: "idx_dietary_profiles_nutritionist")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model doctor_availability {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id       String          @db.Uuid
+  day_of_week     String          @db.VarChar(20)
+  start_time      String          @db.VarChar(10)
+  end_time        String          @db.VarChar(10)
+  break_start     String?         @db.VarChar(10)
+  break_end       String?         @db.VarChar(10)
+  mode            String          @default("Video") @db.VarChar(30)
+  slot_minutes    Int             @default(30)
+  is_active       Boolean         @default(true)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([doctor_id, day_of_week], map: "idx_doctor_availability_doctor")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model doctor_documents {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id       String          @db.Uuid
+  label           String          @db.VarChar(200)
+  file_name       String          @db.VarChar(255)
+  file_url        String?
+  file_type       String?         @db.VarChar(100)
+  file_size_bytes BigInt?
+  status          String          @default("Submitted") @db.VarChar(30)
+  verified        Boolean         @default(false)
+  verified_by     String?         @db.Uuid
+  verified_at     DateTime?       @db.Timestamptz(6)
+  remarks         String?
+  uploaded_at     DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([doctor_id], map: "idx_doctor_documents_doctor")
+}
+
+model doctor_leaves {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id       String          @db.Uuid
+  leave_date      DateTime        @db.Date
+  reason          String          @default("")
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([doctor_id, leave_date])
+  @@index([doctor_id, leave_date], map: "idx_doctor_leaves_doctor_date")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model doctor_patients {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id            String          @db.Uuid
+  patient_user_id      String          @db.Uuid
+  authorization_status String          @default("AUTHORIZED") @db.VarChar(30)
+  authorization_note   String?
+  authorized_at        DateTime?       @db.Timestamptz(6)
+  last_visit_at        DateTime?       @db.Timestamptz(6)
+  total_visits         Int             @default(0)
+  primary_concern      String?
+  created_at           DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles      doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                users           @relation(fields: [patient_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([doctor_id, patient_user_id])
+  @@index([doctor_id], map: "idx_doctor_patients_doctor")
+  @@index([patient_user_id], map: "idx_doctor_patients_patient")
+}
+
+model doctor_profiles {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                  String?                 @db.VarChar(150)
+  specialization        String                  @db.VarChar(150)
+  experience_years      Int                     @default(1)
+  registration_number   String                  @unique @db.VarChar(100)
+  consultation_fee      Decimal                 @db.Decimal(10, 2)
+  rating                Decimal                 @default(5.0) @db.Decimal(3, 2)
+  is_available          Boolean                 @default(true)
+  avatar_url            String?
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  user_id               String?                 @db.Uuid
+  full_name             String                  @default("") @db.VarChar(200)
+  email                 String?                 @db.VarChar(255)
+  mobile                String?                 @db.VarChar(30)
+  qualifications        String                  @default("") @db.VarChar(255)
+  hospital              String                  @default("") @db.VarChar(255)
+  clinic_address        String                  @default("")
+  city                  String                  @default("") @db.VarChar(100)
+  state                 String                  @default("") @db.VarChar(100)
+  languages             String[]                @default([])
+  bio                   String                  @default("")
+  consultation_modes    String[]                @default(["Video"])
+  working_hours         String                  @default("") @db.VarChar(120)
+  council               String                  @default("") @db.VarChar(200)
+  year_of_registration  String                  @default("") @db.VarChar(20)
+  review_count          Int                     @default(0)
+  verification_status   String                  @default("NOT_SUBMITTED") @db.VarChar(40)
+  verification_remarks  String?
+  submitted_at          DateTime?               @db.Timestamptz(6)
+  reviewed_at           DateTime?               @db.Timestamptz(6)
+  reviewed_by           String?                 @db.Uuid
+  approved_at           DateTime?               @db.Timestamptz(6)
+  admin_notes           String?
+  updated_at            DateTime                @default(now()) @db.Timestamptz(6)
+  appointments          appointments[]
+  consultations         consultations[]
+  doctor_availability   doctor_availability[]
+  doctor_documents      doctor_documents[]
+  doctor_leaves         doctor_leaves[]
+  doctor_patients       doctor_patients[]
+  users                 users?                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  doctor_settings       doctor_settings?
+  doctor_status_history doctor_status_history[]
+  patient_notes         patient_notes[]
+  prescriptions         prescriptions[]
+
+  @@index([city], map: "idx_doctor_profiles_city")
+  @@index([full_name], map: "idx_doctor_profiles_full_name")
+  @@index([specialization], map: "idx_doctor_profiles_specialization")
+  @@index([verification_status], map: "idx_doctor_profiles_status")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model doctor_settings {
+  doctor_id                String          @id @db.Uuid
+  email_notifications      Boolean         @default(true)
+  sms_notifications        Boolean         @default(false)
+  push_notifications       Boolean         @default(true)
+  appointment_reminders    Boolean         @default(true)
+  auto_accept_appointments Boolean         @default(false)
+  default_mode             String          @default("Video") @db.VarChar(30)
+  slot_duration_minutes    Int             @default(30)
+  buffer_minutes           Int             @default(5)
+  share_profile_publicly   Boolean         @default(true)
+  allow_patient_reports    Boolean         @default(true)
+  show_fee                 Boolean         @default(true)
+  created_at               DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles          doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model doctor_status_history {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id       String          @db.Uuid
+  previous_status String?         @db.VarChar(40)
+  new_status      String          @db.VarChar(40)
+  changed_by      String?         @db.Uuid
+  changed_by_name String?         @db.VarChar(200)
+  reason          String?
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([doctor_id, created_at(sort: Desc)], map: "idx_doctor_status_history_doctor")
+}
+
+model faqs {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  question      String
+  answer        String
+  category      String   @default("GENERAL") @db.VarChar(50)
+  audience      String[] @default([])
+  is_published  Boolean  @default(false)
+  display_order Int      @default(0)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([is_published, display_order], map: "idx_faqs_published_order")
+}
+
+model fitness_logs {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id          String   @db.Uuid
+  routine_name     String   @db.VarChar(150)
+  routine_type     String   @db.VarChar(50)
+  duration_minutes Int
+  calories_burned  Int?
+  completed_at     DateTime @default(now()) @db.Timestamptz(6)
+  users            users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_fitness_logs_user_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model foods {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                 String   @db.VarChar(200)
+  sanskrit_name        String?  @db.VarChar(200)
+  image_url            String?
+  category             String   @default("Fruits") @db.VarChar(80)
+  serving_size         String   @default("100g") @db.VarChar(80)
+  calories             Decimal  @default(0) @db.Decimal(8, 2)
+  protein              Decimal  @default(0) @db.Decimal(8, 2)
+  carbs                Decimal  @default(0) @db.Decimal(8, 2)
+  fat                  Decimal  @default(0) @db.Decimal(8, 2)
+  fibre                Decimal  @default(0) @db.Decimal(8, 2)
+  vitamins             String   @default("")
+  minerals             String   @default("")
+  ayurvedic_properties Json?
+  nutritional_facts    Json?
+  therapeutic_uses     String[] @default([])
+  related_recipes      String[] @default([])
+  is_custom            Boolean  @default(false)
+  created_by           String?  @db.Uuid
+  created_at           DateTime @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime @default(now()) @db.Timestamptz(6)
+  users                users?   @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+
+  @@index([category], map: "idx_foods_category")
+  @@index([is_custom, created_by], map: "idx_foods_custom")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model maintenance_settings {
+  id            Int       @id @default(1) @db.SmallInt
+  enabled       Boolean   @default(false)
+  message       String    @default("NutriVedha is temporarily undergoing scheduled maintenance. Please try again shortly.")
+  allowed_roles String[]  @default(["ADMIN", "SUPER_ADMIN"])
+  starts_at     DateTime? @db.Timestamptz(6)
+  ends_at       DateTime? @db.Timestamptz(6)
+  updated_by    String?   @db.Uuid
+  updated_at    DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+model medical_reports {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id              String                 @db.Uuid
+  report_title         String                 @db.VarChar(200)
+  report_type          String                 @db.VarChar(100)
+  encrypted_data       String
+  iv                   String                 @db.VarChar(64)
+  auth_tag             String                 @db.VarChar(64)
+  wrapped_data_key     String                 @default("")
+  wrapped_key_iv       String                 @default("") @db.VarChar(64)
+  wrapped_key_auth_tag String                 @default("") @db.VarChar(64)
+  file_reference       String?
+  file_size_bytes      BigInt?
+  uploaded_at          DateTime               @default(now()) @db.Timestamptz(6)
+  report_date          DateTime?              @db.Date
+  file_name            String                 @default("report") @db.VarChar(255)
+  file_type            String                 @default("application/pdf") @db.VarChar(100)
+  key_version          Int                    @default(1)
+  encryption_algorithm String                 @default("AES-256-GCM") @db.VarChar(50)
+  preview_snippet      String?
+  tags                 String[]               @default([])
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  users                users                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  report_access_grants report_access_grants[]
+  report_access_logs   report_access_logs[]
+
+  @@index([user_id], map: "idx_medical_reports_user_id")
+  @@index([user_id, report_type], map: "idx_medical_reports_user_type")
+  @@index([user_id, uploaded_at(sort: Desc)], map: "idx_medical_reports_user_uploaded")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model notification_campaigns {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title        String    @db.VarChar(200)
+  message      String
+  category     String    @default("SYSTEM") @db.VarChar(50)
+  audience     String    @default("ALL_USERS") @db.VarChar(200)
+  channels     String[]  @default(["IN_APP"])
+  status       String    @default("SENT") @db.VarChar(20)
+  scheduled_at DateTime? @db.Timestamptz(6)
+  sent_at      DateTime? @db.Timestamptz(6)
+  created_by   String?   @db.VarChar(100)
+  stats        Json      @default("{}")
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([created_at(sort: Desc)], map: "idx_notification_campaigns_created")
+  @@index([status], map: "idx_notification_campaigns_status")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model notification_preferences {
+  recipient_type String   @db.VarChar(30)
+  recipient_id   String
+  preferences    Json     @default("{}")
+  updated_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([recipient_type, recipient_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model notifications {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String?   @db.Uuid
+  title          String    @db.VarChar(200)
+  message        String
+  category       String    @default("GENERAL") @db.VarChar(50)
+  is_read        Boolean   @default(false)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  recipient_type String?   @db.VarChar(30)
+  recipient_id   String?
+  type           String?   @db.VarChar(80)
+  link           String?
+  priority       String    @default("NORMAL") @db.VarChar(20)
+  read_at        DateTime? @db.Timestamptz(6)
+  deleted_at     DateTime? @db.Timestamptz(6)
+  metadata       Json      @default("{}")
+  users          users?    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([recipient_type, recipient_id, created_at(sort: Desc)], map: "idx_notifications_recipient_created")
+  @@index([recipient_type, recipient_id, is_read], map: "idx_notifications_recipient_unread")
+  @@index([user_id, created_at(sort: Desc)], map: "idx_notifications_user_created")
+  @@index([user_id], map: "idx_notifications_user_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutrition_logs {
+  id                                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_id                             String   @db.Uuid
+  log_date                               DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date
+  meals                                  Json     @default("{\"lunch\": {\"fat\": 0, \"carbs\": 0, \"fibre\": 0, \"protein\": 0, \"calories\": 0}, \"dinner\": {\"fat\": 0, \"carbs\": 0, \"fibre\": 0, \"protein\": 0, \"calories\": 0}, \"snacks\": {\"fat\": 0, \"carbs\": 0, \"fibre\": 0, \"protein\": 0, \"calories\": 0}, \"breakfast\": {\"fat\": 0, \"carbs\": 0, \"fibre\": 0, \"protein\": 0, \"calories\": 0}}")
+  water_litres                           Decimal  @default(0) @db.Decimal(5, 2)
+  vitamins                               String[] @default([])
+  minerals                               String[] @default([])
+  created_by                             String?  @db.Uuid
+  created_at                             DateTime @default(now()) @db.Timestamptz(6)
+  updated_at                             DateTime @default(now()) @db.Timestamptz(6)
+  users_nutrition_logs_created_byTousers users?   @relation("nutrition_logs_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction)
+  users_nutrition_logs_patient_idTousers users    @relation("nutrition_logs_patient_idTousers", fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([patient_id, log_date])
+  @@index([patient_id, log_date(sort: Desc)], map: "idx_nutrition_logs_patient_date")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutritionist_consultations {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nutritionist_id       String                @db.Uuid
+  patient_id            String                @db.Uuid
+  consultation_date     DateTime              @default(now()) @db.Timestamptz(6)
+  type                  String                @default("Video") @db.VarChar(30)
+  goals                 String[]              @default([])
+  summary               String                @default("")
+  recommended_plan      String                @default("")
+  follow_up_date        DateTime?             @db.Date
+  notes                 String                @default("")
+  created_at            DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime              @default(now()) @db.Timestamptz(6)
+  nutritionist_profiles nutritionist_profiles @relation(fields: [nutritionist_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                 users                 @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([nutritionist_id, consultation_date(sort: Desc)], map: "idx_nutritionist_consultations_nutritionist")
+  @@index([patient_id, consultation_date(sort: Desc)], map: "idx_nutritionist_consultations_patient")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutritionist_diet_plan_meals {
+  id                      String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  diet_plan_id            String                  @db.Uuid
+  meal_slot               String                  @db.VarChar(20)
+  food_name               String                  @db.VarChar(200)
+  quantity                String                  @default("") @db.VarChar(60)
+  serving_size            String                  @default("") @db.VarChar(60)
+  calories                Decimal                 @default(0) @db.Decimal(10, 2)
+  protein                 Decimal                 @default(0) @db.Decimal(10, 2)
+  carbs                   Decimal                 @default(0) @db.Decimal(10, 2)
+  fat                     Decimal                 @default(0) @db.Decimal(10, 2)
+  fibre                   Decimal                 @default(0) @db.Decimal(10, 2)
+  vitamins                String                  @default("")
+  minerals                String                  @default("")
+  instructions            String                  @default("")
+  notes                   String                  @default("")
+  display_order           Int                     @default(0)
+  created_at              DateTime                @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime                @default(now()) @db.Timestamptz(6)
+  nutritionist_diet_plans nutritionist_diet_plans @relation(fields: [diet_plan_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([diet_plan_id, meal_slot, display_order], map: "idx_diet_plan_meals_plan_slot")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutritionist_diet_plans {
+  id                           String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                         String                         @unique @default(dbgenerated("('PLAN-'::text || upper(substr(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))")) @db.VarChar(60)
+  nutritionist_id              String                         @db.Uuid
+  patient_id                   String                         @db.Uuid
+  goal                         String                         @default("Balanced Nutrition") @db.VarChar(100)
+  status                       String                         @default("Draft") @db.VarChar(20)
+  preferences                  String[]                       @default([])
+  daily_targets                Json                           @default("{\"fat\": 60, \"carbs\": 250, \"fibre\": 30, \"protein\": 120, \"calories\": 2000, \"waterLitres\": 2.5}")
+  meal_timings                 Json                           @default("{\"lunch\": \"13:00\", \"dinner\": \"19:30\", \"breakfast\": \"08:00\", \"midMorning\": \"11:00\", \"eveningSnack\": \"17:00\"}")
+  notes                        String                         @default("")
+  created_at                   DateTime                       @default(now()) @db.Timestamptz(6)
+  updated_at                   DateTime                       @default(now()) @db.Timestamptz(6)
+  nutritionist_diet_plan_meals nutritionist_diet_plan_meals[]
+  nutritionist_profiles        nutritionist_profiles          @relation(fields: [nutritionist_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                        users                          @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([nutritionist_id, created_at(sort: Desc)], map: "idx_nutritionist_diet_plans_nutritionist")
+  @@index([patient_id, status], map: "idx_nutritionist_diet_plans_patient")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutritionist_documents {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nutritionist_id       String                @db.Uuid
+  label                 String                @db.VarChar(200)
+  name                  String                @default("") @db.VarChar(255)
+  type                  String                @default("") @db.VarChar(100)
+  file_name             String                @default("") @db.VarChar(255)
+  file_url              String?
+  status                String                @default("Submitted") @db.VarChar(30)
+  verified              Boolean               @default(false)
+  verified_by           String?               @db.Uuid
+  verified_at           DateTime?             @db.Timestamptz(6)
+  remarks               String?
+  uploaded_at           DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime              @default(now()) @db.Timestamptz(6)
+  nutritionist_profiles nutritionist_profiles @relation(fields: [nutritionist_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([nutritionist_id], map: "idx_nutritionist_documents_nutritionist")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutritionist_patients {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nutritionist_id       String                @db.Uuid
+  patient_user_id       String                @db.Uuid
+  reference_id          String                @unique @default(dbgenerated("('NV-PT-'::text || upper(substr(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 8)))")) @db.VarChar(60)
+  assigned_date         DateTime              @default(dbgenerated("CURRENT_DATE")) @db.Date
+  access_level          String                @default("Full access") @db.VarChar(30)
+  authorized_fields     String[]              @default(["profile", "dietary_profile", "diet_plans", "nutrition_logs", "progress", "consultations"])
+  plan_status           String                @default("No plan") @db.VarChar(30)
+  progress_status       String                @default("On Track") @db.VarChar(30)
+  primary_goal          String                @default("Healthy Eating") @db.VarChar(100)
+  restrictions          String[]              @default([])
+  next_consultation_at  DateTime?             @db.Timestamptz(6)
+  notes                 String?
+  created_at            DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime              @default(now()) @db.Timestamptz(6)
+  nutritionist_profiles nutritionist_profiles @relation(fields: [nutritionist_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                 users                 @relation(fields: [patient_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([nutritionist_id, patient_user_id])
+  @@index([nutritionist_id], map: "idx_nutritionist_patients_nutritionist")
+  @@index([patient_user_id], map: "idx_nutritionist_patients_patient")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model nutritionist_profiles {
+  id                          String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                     String?                       @unique @db.Uuid
+  full_name                   String                        @default("") @db.VarChar(200)
+  email                       String?                       @db.VarChar(255)
+  mobile                      String?                       @db.VarChar(30)
+  avatar_url                  String?
+  specialization              String                        @default("") @db.VarChar(200)
+  qualifications              String                        @default("") @db.VarChar(255)
+  certifications              String[]                      @default([])
+  registration_number         String                        @unique @db.VarChar(100)
+  experience_years            Int                           @default(0)
+  clinic                      String                        @default("") @db.VarChar(255)
+  city                        String                        @default("") @db.VarChar(100)
+  state                       String                        @default("") @db.VarChar(100)
+  languages                   String[]                      @default([])
+  bio                         String                        @default("")
+  availability                Json                          @default(dbgenerated("to_jsonb(''::text)"))
+  notification_preferences    Json                          @default("{\"planReviews\": true, \"announcements\": true, \"consultations\": true, \"newAssignments\": true, \"progressUpdates\": true}")
+  verification_status         String                        @default("NOT_SUBMITTED") @db.VarChar(40)
+  verification_remarks        String?
+  submitted_at                DateTime?                     @db.Timestamptz(6)
+  reviewed_at                 DateTime?                     @db.Timestamptz(6)
+  reviewed_by                 String?                       @db.Uuid
+  approved_at                 DateTime?                     @db.Timestamptz(6)
+  admin_notes                 String?
+  created_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  updated_at                  DateTime                      @default(now()) @db.Timestamptz(6)
+  ai_generated_plan_reviews   ai_generated_plan_reviews[]
+  dietary_profiles            dietary_profiles[]
+  nutritionist_consultations  nutritionist_consultations[]
+  nutritionist_diet_plans     nutritionist_diet_plans[]
+  nutritionist_documents      nutritionist_documents[]
+  nutritionist_patients       nutritionist_patients[]
+  users                       users?                        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  nutritionist_status_history nutritionist_status_history[]
+
+  @@index([full_name], map: "idx_nutritionist_profiles_full_name")
+  @@index([specialization], map: "idx_nutritionist_profiles_specialization")
+  @@index([verification_status], map: "idx_nutritionist_profiles_status")
+}
+
+model nutritionist_status_history {
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nutritionist_id       String                @db.Uuid
+  previous_status       String?               @db.VarChar(40)
+  new_status            String                @db.VarChar(40)
+  changed_by            String?               @db.Uuid
+  changed_by_name       String?               @db.VarChar(200)
+  reason                String?
+  created_at            DateTime              @default(now()) @db.Timestamptz(6)
+  nutritionist_profiles nutritionist_profiles @relation(fields: [nutritionist_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([nutritionist_id, created_at(sort: Desc)], map: "idx_nutritionist_status_history_nutritionist")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model order_items {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id   String   @db.Uuid
+  product_id String   @db.Uuid
+  quantity   Int
+  unit_price Decimal  @db.Decimal(10, 2)
+  subtotal   Decimal  @db.Decimal(10, 2)
+  orders     orders   @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  products   products @relation(fields: [product_id], references: [id], onUpdate: NoAction)
+
+  @@index([order_id], map: "idx_order_items_order_id")
+}
+
+model orders {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_number        String            @unique @db.VarChar(50)
+  user_id             String            @db.Uuid
+  delivery_address_id String            @db.Uuid
+  total_amount        Decimal           @db.Decimal(10, 2)
+  discount_amount     Decimal           @default(0) @db.Decimal(10, 2)
+  final_amount        Decimal           @db.Decimal(10, 2)
+  status              String            @default("PENDING") @db.VarChar(50)
+  created_at          DateTime          @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime          @default(now()) @db.Timestamptz(6)
+  order_items         order_items[]
+  user_addresses      user_addresses    @relation(fields: [delivery_address_id], references: [id], onUpdate: NoAction)
+  users               users             @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+  payments            payments?
+  tracking_events     tracking_events[]
+
+  @@index([status], map: "idx_orders_status")
+  @@index([user_id], map: "idx_orders_user_id")
+}
+
+model patient_notes {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctor_id       String          @db.Uuid
+  patient_id      String          @db.Uuid
+  note_date       DateTime        @default(dbgenerated("CURRENT_DATE")) @db.Date
+  note_text       String
+  author          String          @default("") @db.VarChar(200)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+  doctor_profiles doctor_profiles @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           users           @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([doctor_id, patient_id, created_at(sort: Desc)], map: "idx_patient_notes_doctor_patient")
+}
+
+model payments {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id              String    @unique @db.Uuid
+  transaction_reference String    @unique @db.VarChar(100)
+  payment_gateway       String    @db.VarChar(50)
+  amount                Decimal   @db.Decimal(10, 2)
+  currency              String    @default("INR") @db.VarChar(10)
+  status                String    @default("PENDING") @db.VarChar(50)
+  paid_at               DateTime? @db.Timestamptz(6)
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  orders                orders    @relation(fields: [order_id], references: [id], onUpdate: NoAction)
+}
+
+model permissions {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String             @unique @db.VarChar(100)
+  description      String?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  role_permissions role_permissions[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model prescription_medicines {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  prescription_id String        @db.Uuid
+  name            String        @db.VarChar(200)
+  dosage          String        @db.VarChar(120)
+  frequency       String        @default("") @db.VarChar(120)
+  duration        String        @default("") @db.VarChar(120)
+  instructions    String        @default("")
+  display_order   Int           @default(0)
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime      @default(now()) @db.Timestamptz(6)
+  prescriptions   prescriptions @relation(fields: [prescription_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([prescription_id], map: "idx_prescription_medicines_prescription")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model prescriptions {
+  id                                                         String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reference                                                  String                   @unique @default(dbgenerated("('RX-'::text || upper(substr(replace((gen_random_uuid())::text, '-'::text, ''::text), 1, 10)))")) @db.VarChar(60)
+  doctor_id                                                  String                   @db.Uuid
+  patient_id                                                 String                   @db.Uuid
+  consultation_id                                            String?                  @db.Uuid
+  consultation_ref                                           String?                  @db.VarChar(60)
+  date                                                       DateTime                 @default(dbgenerated("CURRENT_DATE")) @db.Date
+  diagnosis                                                  String                   @default("")
+  advice                                                     String                   @default("")
+  follow_up                                                  String                   @default("") @db.VarChar(255)
+  status                                                     String                   @default("DRAFT") @db.VarChar(20)
+  notes                                                      String?
+  completed_at                                               DateTime?                @db.Timestamptz(6)
+  created_at                                                 DateTime                 @default(now()) @db.Timestamptz(6)
+  updated_at                                                 DateTime                 @default(now()) @db.Timestamptz(6)
+  consultations_consultations_prescription_idToprescriptions consultations[]          @relation("consultations_prescription_idToprescriptions")
+  prescription_medicines                                     prescription_medicines[]
+  consultations_prescriptions_consultation_idToconsultations consultations?           @relation("prescriptions_consultation_idToconsultations", fields: [consultation_id], references: [id], onUpdate: NoAction)
+  doctor_profiles                                            doctor_profiles          @relation(fields: [doctor_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                                                      users                    @relation(fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([doctor_id, created_at(sort: Desc)], map: "idx_prescriptions_doctor")
+  @@index([patient_id, created_at(sort: Desc)], map: "idx_prescriptions_patient")
+  @@index([doctor_id, status], map: "idx_prescriptions_status")
+}
+
+model product_categories {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String     @unique @db.VarChar(100)
+  slug        String     @unique @db.VarChar(100)
+  description String?
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  products    products[]
+}
+
+model products {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category_id        String             @db.Uuid
+  title              String             @db.VarChar(200)
+  description        String
+  price              Decimal            @db.Decimal(10, 2)
+  stock_quantity     Int                @default(0)
+  unit               String             @default("grams") @db.VarChar(50)
+  origin_region      String?            @db.VarChar(100)
+  is_organic         Boolean            @default(true)
+  is_active          Boolean            @default(true)
+  image_url          String?
+  created_at         DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime           @default(now()) @db.Timestamptz(6)
+  order_items        order_items[]
+  product_categories product_categories @relation(fields: [category_id], references: [id], onUpdate: NoAction)
+  wishlists          wishlists[]
+
+  @@index([category_id], map: "idx_products_category_id")
+  @@index([price], map: "idx_products_price")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model progress_records {
+  id                                        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patient_id                                String   @db.Uuid
+  record_date                               DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date
+  weight_kg                                 Decimal  @default(0) @db.Decimal(6, 2)
+  bmi                                       Decimal  @default(0) @db.Decimal(5, 2)
+  calories                                  Decimal  @default(0) @db.Decimal(10, 2)
+  target_calories                           Decimal  @default(0) @db.Decimal(10, 2)
+  adherence                                 Decimal  @default(0) @db.Decimal(5, 2)
+  water_litres                              Decimal  @default(0) @db.Decimal(5, 2)
+  goal_completion                           Decimal  @default(0) @db.Decimal(5, 2)
+  note                                      String?
+  recorded_by                               String?  @db.Uuid
+  created_at                                DateTime @default(now()) @db.Timestamptz(6)
+  updated_at                                DateTime @default(now()) @db.Timestamptz(6)
+  users_progress_records_patient_idTousers  users    @relation("progress_records_patient_idTousers", fields: [patient_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users_progress_records_recorded_byTousers users?   @relation("progress_records_recorded_byTousers", fields: [recorded_by], references: [id], onUpdate: NoAction)
+
+  @@index([patient_id, record_date(sort: Desc)], map: "idx_progress_records_patient_date")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model recipes {
+  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                String          @db.VarChar(200)
+  description         String          @default("")
+  image_url           String?
+  category            String          @default("Sattvic Main") @db.VarChar(100)
+  dietary_preferences String[]        @default([])
+  calories            Decimal         @default(0) @db.Decimal(8, 2)
+  protein             Decimal         @default(0) @db.Decimal(8, 2)
+  carbs               Decimal         @default(0) @db.Decimal(8, 2)
+  fat                 Decimal         @default(0) @db.Decimal(8, 2)
+  fibre               Decimal         @default(0) @db.Decimal(8, 2)
+  prep_time_minutes   Int             @default(0)
+  cook_time_minutes   Int             @default(0)
+  servings            Int             @default(1)
+  ingredients         Json            @default("[]")
+  steps               Json            @default("[]")
+  tags                String[]        @default([])
+  dosha_affinity      String[]        @default([])
+  ayurvedic_benefits  String[]        @default([])
+  is_favorite         Boolean         @default(false)
+  created_by          String?         @db.Uuid
+  created_at          DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime        @default(now()) @db.Timestamptz(6)
+  users               users?          @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+  saved_recipes       saved_recipes[]
+
+  @@index([category], map: "idx_recipes_category")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model refresh_tokens {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String?         @db.Uuid
+  admin_id       String?         @db.Uuid
+  token_hash     String          @unique @db.VarChar(255)
+  expires_at     DateTime        @db.Timestamptz(6)
+  is_revoked     Boolean         @default(false)
+  created_at     DateTime        @default(now()) @db.Timestamptz(6)
+  admin_accounts admin_accounts? @relation(fields: [admin_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users          users?          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([admin_id], map: "idx_refresh_tokens_admin_id")
+  @@index([user_id], map: "idx_refresh_tokens_user_id")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model report_access_grants {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  report_id       String          @db.Uuid
+  grantee_type    String          @db.VarChar(30)
+  grantee_id      String          @db.Uuid
+  status          String          @default("GRANTED") @db.VarChar(20)
+  access_note     String?
+  granted_at      DateTime        @default(now()) @db.Timestamptz(6)
+  expires_at      DateTime?       @db.Timestamptz(6)
+  revoked_at      DateTime?       @db.Timestamptz(6)
+  updated_at      DateTime        @default(now()) @db.Timestamptz(6)
+  medical_reports medical_reports @relation(fields: [report_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([grantee_type, grantee_id, status], map: "idx_report_grants_grantee")
+  @@index([report_id], map: "idx_report_grants_report")
+}
+
+model report_access_logs {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  report_id       String          @db.Uuid
+  grantee_type    String          @db.VarChar(30)
+  grantee_id      String?         @db.Uuid
+  actor_user_id   String?         @db.Uuid
+  action          String          @db.VarChar(30)
+  ip_address      String?         @db.VarChar(100)
+  metadata        Json?
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  medical_reports medical_reports @relation(fields: [report_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([grantee_type, grantee_id], map: "idx_report_access_logs_grantee")
+  @@index([report_id, created_at(sort: Desc)], map: "idx_report_access_logs_report")
+}
+
+model role_permissions {
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([role_id, permission_id])
+}
+
+model roles {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String             @unique @db.VarChar(50)
+  description      String?
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  role_permissions role_permissions[]
+  users            users[]
+}
+
+model saved_recipes {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id              String   @db.Uuid
+  recipe_title         String   @db.VarChar(200)
+  ingredients          Json     @default("[]")
+  instructions         Json     @default("[]")
+  saved_at             DateTime @default(now()) @db.Timestamptz(6)
+  dosha_affinity       String[] @default([])
+  recipe_id            String?  @db.Uuid
+  prep_time_minutes    Int?
+  category             String?  @db.VarChar(100)
+  description          String?
+  image_url            String?
+  cook_time_minutes    Int?
+  servings             Int?
+  calories_per_serving Decimal? @db.Decimal(10, 2)
+  ayurvedic_benefits   String[]
+  is_favorite          Boolean  @default(true)
+  recipes              recipes? @relation(fields: [recipe_id], references: [id], onUpdate: NoAction, map: "fk_saved_recipes_recipe")
+  users                users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, recipe_title], map: "uniq_saved_recipe_user_title")
+  @@index([user_id], map: "idx_saved_recipes_user_id")
+}
+
+model system_settings {
   key         String   @id @db.VarChar(100)
   value       Json
   description String?
-  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  updated_at  DateTime @default(now()) @db.Timestamptz(6)
+}
 
-  @@map("system_settings")
+model tracking_events {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id   String   @db.Uuid
+  milestone  String   @db.VarChar(50)
+  location   String?  @db.VarChar(150)
+  notes      String?
+  event_time DateTime @default(now()) @db.Timestamptz(6)
+  orders     orders   @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([order_id], map: "idx_tracking_events_order_id")
+}
+
+model user_addresses {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String   @db.Uuid
+  address_line1 String   @db.VarChar(255)
+  address_line2 String?  @db.VarChar(255)
+  city          String   @db.VarChar(100)
+  state         String   @db.VarChar(100)
+  postal_code   String   @db.VarChar(20)
+  country       String   @default("India") @db.VarChar(100)
+  is_default    Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  orders        orders[]
+  users         users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id], map: "idx_user_addresses_user_id")
+}
+
+model user_preferences {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String   @unique @db.Uuid
+  email_notifications Boolean  @default(true)
+  sms_notifications   Boolean  @default(false)
+  push_notifications  Boolean  @default(true)
+  dietary_preference  String?  @default("Vegetarian") @db.VarChar(50)
+  allergies           String[] @default([])
+  updated_at          DateTime @default(now()) @db.Timestamptz(6)
+  users               users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model user_profiles {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id         String    @unique @db.Uuid
+  gender          String?   @db.VarChar(20)
+  date_of_birth   DateTime? @db.Date
+  height_cm       Decimal?  @db.Decimal(5, 2)
+  weight_kg       Decimal?  @db.Decimal(5, 2)
+  primary_dosha   String?   @db.VarChar(20)
+  secondary_dosha String?   @db.VarChar(20)
+  blood_group     String?   @db.VarChar(10)
+  avatar_url      String?
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+  users           users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model users {
+  id                                                                     String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                                                                  String                       @unique @db.VarChar(255)
+  phone                                                                  String?                      @unique @db.VarChar(20)
+  password_hash                                                          String                       @db.VarChar(255)
+  full_name                                                              String                       @db.VarChar(150)
+  role_id                                                                String                       @db.Uuid
+  is_active                                                              Boolean                      @default(true)
+  is_verified                                                            Boolean                      @default(false)
+  created_at                                                             DateTime                     @default(now()) @db.Timestamptz(6)
+  updated_at                                                             DateTime                     @default(now()) @db.Timestamptz(6)
+  activity_events                                                        activity_events[]
+  ai_generated_plan_reviews_ai_generated_plan_reviews_patient_idTousers  ai_generated_plan_reviews[]  @relation("ai_generated_plan_reviews_patient_idTousers")
+  ai_generated_plan_reviews_ai_generated_plan_reviews_reviewed_byTousers ai_generated_plan_reviews[]  @relation("ai_generated_plan_reviews_reviewed_byTousers")
+  ai_requests                                                            ai_requests[]
+  appointments                                                           appointments[]
+  carts                                                                  carts?
+  consultations                                                          consultations[]
+  diet_plans                                                             diet_plans[]
+  dietary_profiles                                                       dietary_profiles?
+  doctor_patients                                                        doctor_patients[]
+  doctor_profiles                                                        doctor_profiles[]
+  fitness_logs                                                           fitness_logs[]
+  foods                                                                  foods[]
+  medical_reports                                                        medical_reports[]
+  notifications                                                          notifications[]
+  nutrition_logs_nutrition_logs_created_byTousers                        nutrition_logs[]             @relation("nutrition_logs_created_byTousers")
+  nutrition_logs_nutrition_logs_patient_idTousers                        nutrition_logs[]             @relation("nutrition_logs_patient_idTousers")
+  nutritionist_consultations                                             nutritionist_consultations[]
+  nutritionist_diet_plans                                                nutritionist_diet_plans[]
+  nutritionist_patients                                                  nutritionist_patients[]
+  nutritionist_profiles                                                  nutritionist_profiles?
+  orders                                                                 orders[]
+  patient_notes                                                          patient_notes[]
+  prescriptions                                                          prescriptions[]
+  progress_records_progress_records_patient_idTousers                    progress_records[]           @relation("progress_records_patient_idTousers")
+  progress_records_progress_records_recorded_byTousers                   progress_records[]           @relation("progress_records_recorded_byTousers")
+  recipes                                                                recipes[]
+  refresh_tokens                                                         refresh_tokens[]
+  saved_recipes                                                          saved_recipes[]
+  user_addresses                                                         user_addresses[]
+  user_preferences                                                       user_preferences?
+  user_profiles                                                          user_profiles?
+  roles                                                                  roles                        @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  wishlists                                                              wishlists[]
+
+  @@index([email], map: "idx_users_email")
+  @@index([role_id], map: "idx_users_role_id")
+}
+
+model wishlists {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String   @db.Uuid
+  product_id String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  products   products @relation(fields: [product_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, product_id])
 }

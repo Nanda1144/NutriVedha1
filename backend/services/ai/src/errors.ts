@@ -6,12 +6,16 @@ export class FreeLLMError extends Error {
     message: string,
     readonly status?: number,
     readonly retryAfterMs?: number,
+    private readonly retryableOverride?: boolean,
   ) {
     super(message);
     this.name = 'FreeLLMError';
   }
 
   get retryable(): boolean {
+    if (this.retryableOverride !== undefined) {
+      return this.retryableOverride;
+    }
     return this.kind !== 'client';
   }
 }
