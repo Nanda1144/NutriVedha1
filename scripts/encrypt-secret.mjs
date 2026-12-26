@@ -128,7 +128,7 @@ async function main() {
   const target = getArg('--set');
   if (!target) {
     console.error('Usage:');
-    console.error('  node scripts/encrypt-secret.mjs --set FREELLM_API_KEY_1');
+    console.error('  node scripts/encrypt-secret.mjs --set AI_PROVIDER_API_KEY');
     console.error('  node scripts/encrypt-secret.mjs --generate-master-key');
     console.error('Options: --env-path <path>');
     process.exitCode = 1;

@@ -1,6 +1,5 @@
+import { config } from '../config/env.js';
 import type { ChatMessage, FreeLLMClient } from '../services/freellm.service.js';
-
-const AI_TIMEOUT_MS = Number(process.env.AI_LLM_TIMEOUT_MS ?? 8000);
 
 export interface LlmJsonResult<T> {
   data: T;
@@ -16,20 +15,14 @@ export function createLlmAdapter(client: FreeLLMClient, available: boolean): Llm
   return {
     available,
     async chat(messages, opts) {
-      const controller = new AbortController();
-      const timeout = new Promise<never>((_, reject) => {
-        const timer = setTimeout(() => {
-          controller.abort();
-          reject(new Error('LLM timeout'));
-        }, AI_TIMEOUT_MS);
-        if (typeof timer.unref === 'function') timer.unref();
-      });
-      const request = client.chat({
-        messages,
-        temperature: opts?.temperature ?? 0.3,
-        maxTokens: opts?.maxTokens ?? 1200,
-      });
-      const result = await Promise.race([request, timeout]);
+      const result = await client.chat(
+        {
+          messages,
+          temperature: opts?.temperature ?? 0.3,
+          maxTokens: opts?.maxTokens ?? 1200,
+        },
+        { timeoutMs: config.llmTimeoutMs },
+      );
       return { content: result.content, model: result.model };
     },
   };

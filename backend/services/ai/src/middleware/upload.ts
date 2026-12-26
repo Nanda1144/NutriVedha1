@@ -1,7 +1,8 @@
 import multer from 'multer';
+import { config } from '../config/env.js';
 
 const allowed = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const maxSize = Number(process.env.AI_IMAGE_MAX_MB ?? 5) * 1024 * 1024;
+const maxSize = Math.min(config.imageMaxBytes, 5 * 1024 * 1024);
 
 export const aiImageUpload = multer({
   storage: multer.memoryStorage(),

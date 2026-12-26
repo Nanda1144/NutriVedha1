@@ -3,7 +3,7 @@
 ## 1. Zero Trust Architectural Principles
 1. **Never Trust Frontend Context**: The API Gateway and downstream microservices re-verify JWT claims, user identity, and permissions on every incoming request.
 2. **Never Expose Secrets in Client Bundles**: Frontend environment variables prefixed with `VITE_` must strictly contain public non-sensitive configuration (`VITE_API_BASE_URL`, `VITE_APP_NAME`). Secrets (JWT signing keys, database passwords, FreeLLM API keys, AES encryption keys) are restricted exclusively to backend microservices.
-3. **FreeLLM Key Handling**: The two FreeLLM unified keys are stored AES-256-GCM encrypted (`enc:v1:<iv>:<tag>:<ciphertext>`) in the backend `.env`, decrypted in memory only, and wrapped in a `Secret` type that masks itself in logs. Plaintext keys must never be printed, returned by an endpoint, or committed. Encrypt or rotate them with `node scripts/encrypt-secret.mjs --set FREELLM_API_KEY_1` (and `_2`).
+3. **AI Provider Key Handling**: Provider credentials use canonical `AI_PROVIDER_API_KEY` (one secret or comma-separated values for failover/load balancing). Prefer secret-manager injection; when stored in `.env`, use AES-256-GCM encrypted values (`enc:v1:<iv>:<tag>:<ciphertext>`) with `FREELLM_KEYS_MASTER_KEY`, decrypted in memory only, and wrapped in a `Secret` type that masks itself in logs. Plaintext keys must never be printed, returned by an endpoint, or committed. Encrypt or rotate them with `node scripts/encrypt-secret.mjs --set AI_PROVIDER_API_KEY`. Legacy `FREELLM_API_KEY_*` variables are fallback-only when `AI_PROVIDER_API_KEY` is unset.
 3. **No Hardcoded Administrative Credentials**: All administrative accounts are provisioned via database seed scripts with hashed passwords (`bcrypt` cost factor 12) or created dynamically via the Auth Service.
 
 ---
@@ -22,7 +22,7 @@
 - **Algorithm**: `AES-256-GCM` (Galois/Counter Mode).
 - **Initialization Vector**: Cryptographically random 12-byte or 16-byte IV generated uniquely for every encryption operation (`crypto.randomBytes(16)`).
 - **Authentication Tag**: 16-byte auth tag verified on decryption to prevent cipher-text tampering.
-- **Key Management**: Encryption key sourced strictly from backend environment variable `MEDICAL_ENCRYPTION_KEY` (must be 64-character hex string representing 32 bytes).
+- **Key Management**: Encryption key sourced strictly from backend environment variable `MEDICAL_ENCRYPTION_KEY` (standard base64 or 64-character hex decoding to exactly 32 bytes). Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`; never commit it. Keep current and historical versioned keys (`MEDICAL_ENCRYPTION_KEY_V<n>`) in a secret manager with offline escrow because losing a key makes reports encrypted with that version unrecoverable. `MEDICAL_STORAGE_PROVIDER=database` is the only supported storage mode (encrypted envelope in PostgreSQL); unsupported values fail fast at startup.
 
 ---
 

@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response, Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import multer from 'multer';
 import {
@@ -10,7 +11,18 @@ import type { ApiKeyPool } from '../services/keyPool.js';
 import type { LlmAdapter } from '../adapters/llm.adapter.js';
 import { createAiController } from '../controllers/ai.controller.js';
 import { aiImageUpload } from '../middleware/upload.js';
-import { asyncHandler, badRequest, requireAuth, requireInternal, logger, sendOk } from '@nutrivedha/shared';
+import { config } from '../config/env.js';
+import {
+  asyncHandler,
+  badRequest,
+  logger,
+  parseOrThrow,
+  requireAuth,
+  requireInternal,
+  requireRole,
+  resolveAuth,
+  sendOk,
+} from '@nutrivedha/shared';
 import * as aiService from '../services/ai.service.js';
 
 const chatSchema = z.object({
@@ -45,7 +57,10 @@ function statusForFreeLLMError(error: FreeLLMError): number {
 }
 
 function uploadImage(req: Request, res: Response, next: NextFunction): void {
-  aiImageUpload.single('image')(req, res, (err: unknown) => {
+  aiImageUpload.fields([
+    { name: 'image', maxCount: 1 },
+    { name: 'file', maxCount: 1 },
+  ])(req, res, (err: unknown) => {
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
         next(badRequest('Image exceeds maximum allowed size of 5MB.'));
@@ -58,6 +73,14 @@ function uploadImage(req: Request, res: Response, next: NextFunction): void {
       next(badRequest(err.message));
       return;
     }
+    const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const imageFile = files?.image?.[0];
+    const aliasFile = files?.file?.[0];
+    if (imageFile && aliasFile) {
+      next(badRequest('Upload a single image file.'));
+      return;
+    }
+    req.file = imageFile ?? aliasFile;
     next();
   });
 }
@@ -65,6 +88,22 @@ function uploadImage(req: Request, res: Response, next: NextFunction): void {
 export function createAiRouter(client: FreeLLMClient, pool: ApiKeyPool, llm: LlmAdapter | null): Router {
   const router = Router();
   const controller = createAiController(llm);
+
+  router.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: config.aiRateLimitMaxRequests,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      keyGenerator: (req) => resolveAuth(req)?.userId ?? req.ip ?? 'unknown',
+      message: {
+        success: false,
+        error: { code: 'RATE_LIMITED', message: 'Too many AI requests. Please retry shortly.' },
+        code: 'RATE_LIMITED',
+        message: 'Too many AI requests. Please retry shortly.',
+      },
+    }),
+  );
 
   router.post('/scan', requireAuth, uploadImage, asyncHandler(controller.scan));
   router.post('/screenings', requireAuth, uploadImage, asyncHandler(controller.screenings));
@@ -81,7 +120,7 @@ export function createAiRouter(client: FreeLLMClient, pool: ApiKeyPool, llm: Llm
   router.get('/foods', requireAuth, asyncHandler(controller.listFoods));
   router.get('/foods/:id', requireAuth, asyncHandler(controller.getFood));
 
-  router.post('/chat', async (req, res) => {
+  router.post('/chat', requireAuth, async (req, res) => {
     const parsed = chatSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -128,7 +167,7 @@ export function createAiRouter(client: FreeLLMClient, pool: ApiKeyPool, llm: Llm
     }
   });
 
-  router.get('/keys/status', (_req, res) => {
+  router.get('/keys/status', requireAuth, requireRole('ADMIN', 'SUPER_ADMIN'), (_req, res) => {
     sendOk(res, {
       configured: pool.size,
       keys: pool.snapshot(),
@@ -141,18 +180,29 @@ export function createAiRouter(client: FreeLLMClient, pool: ApiKeyPool, llm: Llm
 export function createInternalAiRouter(llm: LlmAdapter | null): Router {
   const router = Router();
 
+  const regenerateRequestSchema = z
+    .object({
+      patientId: z.string().trim().guid().optional(),
+      goal: z.string().trim().min(1).max(500).optional(),
+      dietaryPreference: z.string().trim().max(100).optional(),
+      allergies: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+      dailyTargets: z
+        .object({
+          calories: z.number().finite().min(0).max(20000).optional(),
+          protein: z.number().finite().min(0).max(1000).optional(),
+          carbs: z.number().finite().min(0).max(2000).optional(),
+          fat: z.number().finite().min(0).max(1000).optional(),
+          fibre: z.number().finite().min(0).max(500).optional(),
+          waterLitres: z.number().finite().min(0).max(20).optional(),
+        })
+        .strict()
+        .optional(),
+      currentPlan: z.record(z.string(), z.unknown()).optional(),
+    })
+    .strict();
+
   const regenerate = asyncHandler(async (req, res) => {
-    const body = z
-      .object({
-        patientId: z.string().optional(),
-        goal: z.string().optional(),
-        dietaryPreference: z.string().optional(),
-        allergies: z.array(z.string()).optional(),
-        dailyTargets: z.record(z.number()).optional(),
-        currentPlan: z.record(z.unknown()).optional(),
-      })
-      .passthrough()
-      .parse(req.body ?? {});
+    const body = parseOrThrow(regenerateRequestSchema, req.body ?? {});
     const plan = await aiService.generateNutritionistPlan(body, llm);
     sendOk(res, plan);
   });

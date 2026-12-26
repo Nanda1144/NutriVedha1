@@ -1,3 +1,4 @@
+import './env.js';
 import { Pool, PoolClient, QueryResult, QueryResultRow, types } from 'pg';
 
 // Return DATE values as plain strings to keep frontend contracts stable.

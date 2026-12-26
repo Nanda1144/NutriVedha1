@@ -29,6 +29,8 @@ pnpm-debug.log*
 
 # Database & Runtime data
 pgdata/
+backups/
+*.dump.enc
 *.sqlite
 *.sqlite3
 *.db
@@ -48,3 +50,9 @@ desktop.ini
 # Coverage and testing
 coverage/
 .nyc_output/
+
+# Local scratch files and office lock/temp files
+tmp/
+.~lock.*#
+~$*
+*.new.xlsx

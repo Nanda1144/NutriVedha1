@@ -118,14 +118,18 @@ export function deterministicAssistantReply(message: string) {
       'A balanced Ayurvedic plate favors warm, freshly cooked meals suited to your dominant dosha, mindful portion sizes, and consistent meal timings. You can generate a personalized 7-day plan from the Diet Planner.';
   } else if (s.includes('sleep') || s.includes('insomnia') || s.includes('stress') || s.includes('anxiety')) {
     reply =
-      'For calmer sleep and nerves, maintain a fixed bedtime, reduce screens an hour before sleep, practice slow breathing, and consider warm milk with nutmeg or Ashwagandha after consulting a practitioner.';
+      'For calmer sleep and nerves, maintain a fixed bedtime, reduce screens an hour before sleep, practice slow breathing, and ask a licensed practitioner before using any herbal supplement.';
   } else if (s.includes('burn') || s.includes('acid') || s.includes('rash') || s.includes('heat')) {
     reply =
       'Pitta-related heat and acidity often benefit from cooling foods, avoiding spicy fried meals, and regular hydration. If symptoms are severe or persistent, please consult a doctor.';
   }
   return {
     message: reply,
-    suggestedActions: ['/ai/scan', '/ai/diet', '/telemedicine/doctors'],
+    suggestedActions: [
+      { label: 'Start a symptom scan', route: '/ai-health/symptoms' },
+      { label: 'Open the diet planner', route: '/nutrition/planner' },
+      { label: 'Find a doctor', route: '/doctors' },
+    ],
   };
 }
 
@@ -133,211 +137,603 @@ function mealId(seed: string): string {
   return `meal_${crypto.createHash('sha1').update(seed).digest('hex').slice(0, 12)}`;
 }
 
-const MEAL_TEMPLATES: Record<Dosha, { breakfast: string; lunch: string; snacks: string; dinner: string; tea: string; herbs: string[] }> = {
+type MealSlot = 'Breakfast' | 'Lunch' | 'Snacks' | 'Dinner';
+
+interface MealOption {
+  name: string;
+  ingredients: string;
+  nutrition: string;
+  note: string;
+  prepTimeMinutes: number;
+  herbs: string[];
+}
+
+const ALLERGEN_GROUPS: Record<string, string[]> = {
+  dairy: ['dairy', 'milk', 'ghee', 'butter', 'cheese', 'paneer', 'curd', 'yogurt', 'yoghurt', 'cream', 'lactose', 'casein', 'whey'],
+  milk: ['dairy', 'milk', 'ghee', 'butter', 'cheese', 'paneer', 'curd', 'yogurt', 'yoghurt', 'cream', 'lactose', 'casein', 'whey'],
+  lactose: ['dairy', 'milk', 'ghee', 'butter', 'cheese', 'paneer', 'curd', 'yogurt', 'yoghurt', 'cream', 'lactose', 'casein', 'whey'],
+  nut: ['nut', 'nuts', 'peanut', 'peanuts', 'almond', 'almonds', 'cashew', 'cashews', 'walnut', 'walnuts', 'pistachio', 'pistachios'],
+  peanut: ['nut', 'nuts', 'peanut', 'peanuts', 'almond', 'almonds', 'cashew', 'cashews', 'walnut', 'walnuts', 'pistachio', 'pistachios'],
+  gluten: ['gluten', 'wheat', 'barley', 'rye', 'bread', 'roti', 'semolina', 'pasta'],
+  wheat: ['gluten', 'wheat', 'barley', 'rye', 'bread', 'roti', 'semolina', 'pasta'],
+  soy: ['soy', 'soya', 'tofu', 'edamame'],
+  egg: ['egg', 'eggs'],
+  fish: ['fish', 'seafood', 'prawn', 'prawns', 'shrimp', 'crab'],
+  seafood: ['fish', 'seafood', 'prawn', 'prawns', 'shrimp', 'crab'],
+  sesame: ['sesame', 'til', 'tahini'],
+  coconut: ['coconut'],
+  mustard: ['mustard'],
+  honey: ['honey'],
+};
+
+const MEAT_AND_EGG_TOKENS = ['meat', 'chicken', 'mutton', 'beef', 'pork', 'fish', 'seafood', 'prawn', 'prawns', 'shrimp', 'crab', 'egg', 'eggs'];
+const GENERIC_DIET_WORDS = new Set([
+  'free',
+  'avoid',
+  'without',
+  'allergy',
+  'allergies',
+  'intolerance',
+  'intolerances',
+  'restriction',
+  'restrictions',
+  'diet',
+  'preference',
+  'and',
+  'the',
+  'vegan',
+  'vegetarian',
+  'non',
+  'nonvegetarian',
+  'eggetarian',
+  'jain',
+  'pescatarian',
+]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function deriveForbiddenTokens(terms: Array<string | null | undefined>): string[] {
+  const tokens = new Set<string>();
+  const addTokens = (values: string[]) => values.forEach((value) => tokens.add(value));
+
+  for (const raw of terms) {
+    const term = String(raw ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!term) continue;
+
+    if (term.includes('vegan')) {
+      addTokens(ALLERGEN_GROUPS.dairy);
+      addTokens(ALLERGEN_GROUPS.egg);
+      tokens.add('honey');
+    }
+    if (term.includes('vegetarian') && !term.includes('non') && !term.includes('egg')) {
+      addTokens(MEAT_AND_EGG_TOKENS);
+    }
+    if (term.includes('eggetarian')) {
+      addTokens(MEAT_AND_EGG_TOKENS.filter((token) => token !== 'egg' && token !== 'eggs'));
+    }
+
+    for (const [key, aliases] of Object.entries(ALLERGEN_GROUPS)) {
+      if (term.includes(key)) addTokens(aliases);
+    }
+
+    for (const word of term.split(' ')) {
+      if (word.length >= 3 && !GENERIC_DIET_WORDS.has(word)) tokens.add(word);
+    }
+  }
+
+  return [...tokens];
+}
+
+export function containsForbiddenToken(text: string, tokens: string[]): boolean {
+  if (!tokens.length) return false;
+  const lower = text.toLowerCase();
+  return tokens.some((token) => {
+    const trimmed = token.trim().toLowerCase();
+    if (!trimmed) return false;
+    const pattern = new RegExp(`(^|[^a-z0-9])${escapeRegExp(trimmed)}([^a-z0-9]|$)`);
+    return pattern.test(lower);
+  });
+}
+
+export function planContainsForbiddenToken(value: unknown, tokens: string[]): boolean {
+  if (!tokens.length) return false;
+  const chunks: string[] = [];
+  const walk = (node: unknown) => {
+    if (typeof node === 'string') {
+      chunks.push(node);
+    } else if (Array.isArray(node)) {
+      node.forEach(walk);
+    } else if (node && typeof node === 'object') {
+      Object.values(node as Record<string, unknown>).forEach(walk);
+    }
+  };
+  walk(value);
+  return containsForbiddenToken(chunks.join(' '), tokens);
+}
+
+const MEAL_OPTIONS: Record<Dosha, Record<MealSlot, MealOption[]>> = {
   Vata: {
-    breakfast: 'Warm spiced porridge with ghee, dates and soaked almonds',
-    lunch: 'Moong dal khichdi with ghee, carrots and cumin',
-    snacks: 'Warm herbal milk with cardamom and a few soaked raisins',
-    dinner: 'Soft vegetable soup with rice and ghee',
-    tea: 'Warm ginger-cumin herbal tea',
-    herbs: ['Ginger', 'Cumin', 'Ashwagandha'],
+    Breakfast: [
+      {
+        name: 'Warm spiced oats porridge',
+        ingredients: 'Rolled oats 50g, water 200ml, dates 20g, sunflower seeds 10g, cardamom 1g',
+        nutrition: '340 kcal, 10g protein, 58g carbs, 9g fat, 7g fibre',
+        note: 'Warm, moist and grounding breakfast.',
+        prepTimeMinutes: 15,
+        herbs: ['Cardamom', 'Cinnamon'],
+      },
+      {
+        name: 'Creamy rice porridge with ghee',
+        ingredients: 'Rice 60g, milk 200ml, ghee 5ml, dates 15g, cardamom 1g',
+        nutrition: '390 kcal, 9g protein, 62g carbs, 12g fat, 3g fibre',
+        note: 'Gentle nourishing porridge.',
+        prepTimeMinutes: 20,
+        herbs: ['Cardamom'],
+      },
+      {
+        name: 'Moong dal vegetable cheela',
+        ingredients: 'Moong dal 60g, zucchini 80g, coriander 5g, sunflower oil 5ml',
+        nutrition: '310 kcal, 14g protein, 44g carbs, 8g fat, 9g fibre',
+        note: 'Savoury lentil pancake with soft vegetables.',
+        prepTimeMinutes: 20,
+        herbs: ['Coriander', 'Cumin'],
+      },
+    ],
+    Lunch: [
+      {
+        name: 'Moong dal khichdi with seasonal vegetables',
+        ingredients: 'Rice 60g, moong dal 30g, carrots 80g, cumin 2g, sunflower oil 5ml',
+        nutrition: '480 kcal, 16g protein, 78g carbs, 10g fat, 9g fibre',
+        note: 'Easy-to-digest one-pot meal.',
+        prepTimeMinutes: 25,
+        herbs: ['Cumin', 'Ginger'],
+      },
+      {
+        name: 'Rice and ghee lentil bowl',
+        ingredients: 'Rice 70g, moong dal 30g, ghee 5ml, spinach 80g, cumin 2g',
+        nutrition: '510 kcal, 17g protein, 80g carbs, 13g fat, 8g fibre',
+        note: 'Warm grain and lentil bowl.',
+        prepTimeMinutes: 25,
+        herbs: ['Cumin', 'Ginger'],
+      },
+      {
+        name: 'Seasonal vegetable rice bowl',
+        ingredients: 'Rice 65g, bottle gourd 100g, carrots 80g, moong dal 25g, sunflower oil 5ml',
+        nutrition: '470 kcal, 15g protein, 80g carbs, 9g fat, 8g fibre',
+        note: 'Soft cooked vegetables with rice.',
+        prepTimeMinutes: 25,
+        herbs: ['Cumin', 'Ginger'],
+      },
+    ],
+    Snacks: [
+      {
+        name: 'Roasted seeds with warm herbal infusion',
+        ingredients: 'Pumpkin seeds 20g, water 250ml, ginger 3g, cumin 2g',
+        nutrition: '130 kcal, 6g protein, 10g carbs, 8g fat, 3g fibre',
+        note: 'Light evening snack with a warm drink.',
+        prepTimeMinutes: 8,
+        herbs: ['Ginger', 'Cumin'],
+      },
+      {
+        name: 'Warm cardamom date bites',
+        ingredients: 'Dates 25g, sunflower seeds 15g, cardamom 1g',
+        nutrition: '150 kcal, 4g protein, 24g carbs, 5g fat, 3g fibre',
+        note: 'Naturally sweet snack.',
+        prepTimeMinutes: 5,
+        herbs: ['Cardamom'],
+      },
+      {
+        name: 'Warm milk with cardamom',
+        ingredients: 'Milk 200ml, cardamom 1g, dates 10g',
+        nutrition: '160 kcal, 8g protein, 22g carbs, 5g fat, 1g fibre',
+        note: 'Simple warm drink.',
+        prepTimeMinutes: 5,
+        herbs: ['Cardamom'],
+      },
+    ],
+    Dinner: [
+      {
+        name: 'Soft vegetable soup with rice',
+        ingredients: 'Rice 50g, bottle gourd 100g, carrots 80g, ginger 5g, sunflower oil 5ml',
+        nutrition: '390 kcal, 10g protein, 68g carbs, 8g fat, 7g fibre',
+        note: 'Light evening soup with rice.',
+        prepTimeMinutes: 20,
+        herbs: ['Ginger', 'Cumin'],
+      },
+      {
+        name: 'Rice and ghee vegetable soup',
+        ingredients: 'Rice 50g, carrots 80g, spinach 60g, ghee 5ml, cumin 2g',
+        nutrition: '400 kcal, 10g protein, 66g carbs, 11g fat, 6g fibre',
+        note: 'Soft vegetables in a warm broth.',
+        prepTimeMinutes: 20,
+        herbs: ['Cumin', 'Ginger'],
+      },
+      {
+        name: 'Moong dal rice soup',
+        ingredients: 'Moong dal 30g, rice 40g, carrots 80g, ginger 4g, sunflower oil 5ml',
+        nutrition: '370 kcal, 14g protein, 60g carbs, 8g fat, 8g fibre',
+        note: 'Soft lentil and rice soup.',
+        prepTimeMinutes: 20,
+        herbs: ['Ginger'],
+      },
+    ],
   },
   Pitta: {
-    breakfast: 'Cooling rice porridge with coconut and sweet berries',
-    lunch: 'Basmati rice with moong dal, cucumber and coriander',
-    snacks: 'Coconut water with a few sweet grapes',
-    dinner: 'Light vegetable kitchari with ghee and coriander',
-    tea: 'Coriander-fennel cooling infusion',
-    herbs: ['Coriander', 'Fennel', 'Amalaki'],
+    Breakfast: [
+      {
+        name: 'Cooling rice porridge with sweet berries',
+        ingredients: 'Rice 55g, water 220ml, sweet berries 40g, sunflower seeds 10g',
+        nutrition: '330 kcal, 8g protein, 60g carbs, 7g fat, 6g fibre',
+        note: 'Mild, cooling breakfast porridge.',
+        prepTimeMinutes: 15,
+        herbs: ['Coriander', 'Fennel'],
+      },
+      {
+        name: 'Rice porridge with ghee and dates',
+        ingredients: 'Rice 55g, milk 200ml, ghee 5ml, dates 15g',
+        nutrition: '380 kcal, 9g protein, 64g carbs, 10g fat, 3g fibre',
+        note: 'Soft and lightly sweet porridge.',
+        prepTimeMinutes: 20,
+        herbs: ['Cardamom'],
+      },
+      {
+        name: 'Oats and fruit bowl',
+        ingredients: 'Rolled oats 50g, water 200ml, apple 80g, sunflower seeds 10g',
+        nutrition: '320 kcal, 9g protein, 56g carbs, 7g fat, 7g fibre',
+        note: 'Simple fruit and grain bowl.',
+        prepTimeMinutes: 15,
+        herbs: ['Fennel'],
+      },
+    ],
+    Lunch: [
+      {
+        name: 'Basmati rice with moong dal and cucumber',
+        ingredients: 'Basmati rice 65g, moong dal 30g, cucumber 80g, coriander 5g, sunflower oil 5ml',
+        nutrition: '490 kcal, 16g protein, 80g carbs, 9g fat, 8g fibre',
+        note: 'Cooling grain and lentil plate.',
+        prepTimeMinutes: 25,
+        herbs: ['Coriander', 'Fennel'],
+      },
+      {
+        name: 'Rice and ghee lentil plate',
+        ingredients: 'Basmati rice 65g, moong dal 30g, ghee 5ml, cucumber 60g, coriander 5g',
+        nutrition: '510 kcal, 16g protein, 78g carbs, 13g fat, 7g fibre',
+        note: 'Mild lentil and rice plate.',
+        prepTimeMinutes: 25,
+        herbs: ['Coriander'],
+      },
+      {
+        name: 'Quinoa vegetable bowl',
+        ingredients: 'Quinoa 60g, cucumber 80g, sweet corn 50g, coriander 5g, sunflower oil 5ml',
+        nutrition: '450 kcal, 16g protein, 72g carbs, 10g fat, 9g fibre',
+        note: 'Light grain bowl with vegetables.',
+        prepTimeMinutes: 20,
+        herbs: ['Coriander', 'Mint'],
+      },
+    ],
+    Snacks: [
+      {
+        name: 'Sweet fruit bowl with roasted seeds',
+        ingredients: 'Apple 100g, grapes 50g, sunflower seeds 15g, mint 2g',
+        nutrition: '150 kcal, 4g protein, 26g carbs, 5g fat, 4g fibre',
+        note: 'Cooling fruit snack.',
+        prepTimeMinutes: 5,
+        herbs: ['Mint'],
+      },
+      {
+        name: 'Cookie-free oat fruit bites',
+        ingredients: 'Rolled oats 30g, dates 20g, apple 60g, coriander 1g',
+        nutrition: '160 kcal, 4g protein, 30g carbs, 3g fat, 4g fibre',
+        note: 'Soft no-bake fruit bites.',
+        prepTimeMinutes: 10,
+        herbs: ['Coriander'],
+      },
+      {
+        name: 'Coconut water with sweet grapes',
+        ingredients: 'Coconut water 200ml, grapes 80g',
+        nutrition: '110 kcal, 2g protein, 26g carbs, 0g fat, 2g fibre',
+        note: 'Light hydrating snack.',
+        prepTimeMinutes: 3,
+        herbs: ['Mint'],
+      },
+    ],
+    Dinner: [
+      {
+        name: 'Light vegetable kitchari with coriander',
+        ingredients: 'Basmati rice 50g, moong dal 25g, zucchini 100g, coriander 5g, sunflower oil 5ml',
+        nutrition: '390 kcal, 14g protein, 64g carbs, 8g fat, 8g fibre',
+        note: 'Light evening one-pot meal.',
+        prepTimeMinutes: 20,
+        herbs: ['Coriander', 'Fennel'],
+      },
+      {
+        name: 'Rice and ghee vegetable kitchari',
+        ingredients: 'Basmati rice 50g, moong dal 25g, ghee 5ml, zucchini 100g, coriander 5g',
+        nutrition: '410 kcal, 14g protein, 62g carbs, 12g fat, 7g fibre',
+        note: 'Soft vegetable and lentil dish.',
+        prepTimeMinutes: 20,
+        herbs: ['Coriander'],
+      },
+      {
+        name: 'Bottle gourd rice soup',
+        ingredients: 'Basmati rice 45g, bottle gourd 120g, coriander 5g, sunflower oil 5ml',
+        nutrition: '330 kcal, 7g protein, 60g carbs, 6g fat, 5g fibre',
+        note: 'Light soup with rice.',
+        prepTimeMinutes: 20,
+        herbs: ['Coriander', 'Fennel'],
+      },
+    ],
   },
   Kapha: {
-    breakfast: 'Warm millet porridge with cinnamon and ginger',
-    lunch: 'Quinoa and vegetable soup with black pepper and turmeric',
-    snacks: 'Warm tulsi-ginger infusion with roasted seeds',
-    dinner: 'Light lentil soup with leafy greens and cumin',
-    tea: 'Tulsi-ginger detox tea',
-    herbs: ['Tulsi', 'Ginger', 'Turmeric'],
+    Breakfast: [
+      {
+        name: 'Warm millet porridge with cinnamon',
+        ingredients: 'Millets 55g, water 200ml, cinnamon 1g, ginger 3g, sunflower seeds 10g',
+        nutrition: '330 kcal, 10g protein, 58g carbs, 8g fat, 8g fibre',
+        note: 'Light warming breakfast.',
+        prepTimeMinutes: 15,
+        herbs: ['Cinnamon', 'Ginger'],
+      },
+      {
+        name: 'Spiced oats bowl with honey',
+        ingredients: 'Rolled oats 50g, water 200ml, honey 5g, cinnamon 1g',
+        nutrition: '310 kcal, 9g protein, 56g carbs, 5g fat, 7g fibre',
+        note: 'Warm oats with mild spice.',
+        prepTimeMinutes: 15,
+        herbs: ['Cinnamon'],
+      },
+      {
+        name: 'Moong dal vegetable cheela',
+        ingredients: 'Moong dal 60g, spinach 80g, ginger 3g, sunflower oil 5ml',
+        nutrition: '300 kcal, 15g protein, 42g carbs, 8g fat, 8g fibre',
+        note: 'Light savoury lentil pancake.',
+        prepTimeMinutes: 20,
+        herbs: ['Ginger', 'Turmeric'],
+      },
+    ],
+    Lunch: [
+      {
+        name: 'Quinoa and vegetable soup with lentils',
+        ingredients: 'Quinoa 55g, lentils 25g, spinach 80g, black pepper 1g, turmeric 2g, sunflower oil 5ml',
+        nutrition: '430 kcal, 18g protein, 68g carbs, 10g fat, 12g fibre',
+        note: 'Light grain and lentil soup.',
+        prepTimeMinutes: 25,
+        herbs: ['Turmeric', 'Black pepper'],
+      },
+      {
+        name: 'Millet vegetable bowl with lentils',
+        ingredients: 'Millets 60g, lentils 25g, leafy greens 100g, cumin 2g, sunflower oil 5ml',
+        nutrition: '450 kcal, 17g protein, 76g carbs, 9g fat, 11g fibre',
+        note: 'Warm millet and vegetable bowl.',
+        prepTimeMinutes: 25,
+        herbs: ['Cumin', 'Turmeric'],
+      },
+      {
+        name: 'Rice and lentil bowl with leafy greens',
+        ingredients: 'Rice 60g, lentils 30g, leafy greens 100g, black pepper 1g, sunflower oil 5ml',
+        nutrition: '460 kcal, 17g protein, 78g carbs, 9g fat, 9g fibre',
+        note: 'Simple grain and lentil plate.',
+        prepTimeMinutes: 25,
+        herbs: ['Turmeric', 'Cumin'],
+      },
+    ],
+    Snacks: [
+      {
+        name: 'Roasted seeds with tulsi infusion',
+        ingredients: 'Pumpkin seeds 20g, tulsi 3g, ginger 3g, water 250ml',
+        nutrition: '130 kcal, 6g protein, 10g carbs, 8g fat, 3g fibre',
+        note: 'Light snack with a warm infusion.',
+        prepTimeMinutes: 8,
+        herbs: ['Tulsi', 'Ginger'],
+      },
+      {
+        name: 'Warm ginger infusion with roasted seeds',
+        ingredients: 'Pumpkin seeds 15g, ginger 4g, black pepper 1g, water 250ml',
+        nutrition: '100 kcal, 5g protein, 8g carbs, 6g fat, 2g fibre',
+        note: 'Simple warm drink and seeds.',
+        prepTimeMinutes: 8,
+        herbs: ['Ginger', 'Black pepper'],
+      },
+      {
+        name: 'Fresh fruit with mint',
+        ingredients: 'Apple 100g, cucumber 80g, mint 3g',
+        nutrition: '90 kcal, 2g protein, 20g carbs, 0g fat, 4g fibre',
+        note: 'Light fruit snack.',
+        prepTimeMinutes: 5,
+        herbs: ['Mint'],
+      },
+    ],
+    Dinner: [
+      {
+        name: 'Light lentil soup with leafy greens',
+        ingredients: 'Lentils 45g, leafy greens 100g, cumin 2g, ginger 3g, sunflower oil 5ml',
+        nutrition: '360 kcal, 18g protein, 52g carbs, 9g fat, 11g fibre',
+        note: 'Light evening lentil soup.',
+        prepTimeMinutes: 20,
+        herbs: ['Cumin', 'Ginger'],
+      },
+      {
+        name: 'Moong dal vegetable soup',
+        ingredients: 'Moong dal 40g, bottle gourd 120g, spinach 60g, turmeric 2g, sunflower oil 5ml',
+        nutrition: '330 kcal, 16g protein, 48g carbs, 8g fat, 9g fibre',
+        note: 'Soft vegetable and lentil soup.',
+        prepTimeMinutes: 20,
+        herbs: ['Turmeric', 'Ginger'],
+      },
+      {
+        name: 'Millet vegetable soup',
+        ingredients: 'Millets 40g, leafy greens 100g, carrots 60g, cumin 2g, sunflower oil 5ml',
+        nutrition: '340 kcal, 9g protein, 60g carbs, 7g fat, 9g fibre',
+        note: 'Warm millet and vegetable soup.',
+        prepTimeMinutes: 20,
+        herbs: ['Cumin', 'Turmeric'],
+      },
+    ],
   },
 };
 
-export function deterministicDietPlan(targetDosha: Dosha, budgetWeeklyINR: number, dietaryPreference?: string, allergies?: string[]): DietPlanShape {
+const TEA_OPTIONS: Record<Dosha, string[]> = {
+  Vata: ['Warm ginger-cumin herbal tea', 'Warm cardamom-fennel infusion', 'Plain warm coriander infusion'],
+  Pitta: ['Coriander-fennel cooling infusion', 'Fresh mint infusion', 'Plain warm cumin infusion'],
+  Kapha: ['Tulsi-ginger infusion', 'Warm black pepper-cumin infusion', 'Plain warm coriander infusion'],
+};
+
+const GROCERY_OPTIONS: Record<Dosha, string[]> = {
+  Vata: [
+    'Rolled oats (500g)',
+    'Rice (1kg)',
+    'Moong dal (500g)',
+    'Seasonal vegetables (2kg)',
+    'Sunflower oil (500ml)',
+    'Dates (250g)',
+    'Sunflower seeds (250g)',
+    'Cumin (100g)',
+    'Cardamom (50g)',
+    'Ginger (250g)',
+  ],
+  Pitta: [
+    'Basmati rice (1kg)',
+    'Moong dal (500g)',
+    'Sweet berries (500g)',
+    'Cucumber (500g)',
+    'Seasonal vegetables (2kg)',
+    'Sunflower oil (500ml)',
+    'Coriander (100g)',
+    'Fennel seeds (100g)',
+    'Mint (100g)',
+  ],
+  Kapha: [
+    'Millets (1kg)',
+    'Quinoa (500g)',
+    'Lentils (500g)',
+    'Leafy greens (1kg)',
+    'Seasonal vegetables (2kg)',
+    'Sunflower oil (500ml)',
+    'Cinnamon (50g)',
+    'Turmeric (100g)',
+    'Tulsi leaves (100g)',
+    'Ginger (250g)',
+  ],
+};
+
+function pickFirstSafe(options: string[], forbidden: string[]): string | undefined {
+  return options.find((option) => !containsForbiddenToken(option, forbidden));
+}
+
+function mealText(option: MealOption): string {
+  return [option.name, option.ingredients, option.nutrition, option.note, option.herbs.join(' ')].join(' ');
+}
+
+function synthesizeMealOption(slot: MealSlot, forbidden: string[]): MealOption {
+  const grain = pickFirstSafe(['Rice', 'Millets', 'Quinoa'], forbidden) ?? 'Seasonal grains';
+  const pulse = pickFirstSafe(['Moong dal', 'Lentils', 'Chickpeas'], forbidden) ?? 'Seasonal lentils';
+  const vegetable = pickFirstSafe(['Seasonal vegetables', 'Bottle gourd', 'Carrots', 'Spinach'], forbidden) ?? 'Seasonal produce';
+  const oil = pickFirstSafe(['Sunflower oil', 'Mustard oil', 'Olive oil', 'Sesame oil'], forbidden);
+  const herb = pickFirstSafe(['Cumin', 'Coriander', 'Fennel', 'Ginger'], forbidden);
+  const ingredients = [
+    `${grain} 50g`,
+    `${pulse} 30g`,
+    `${vegetable} 120g`,
+    ...(oil ? [`${oil} 5ml`] : []),
+    ...(herb ? [`${herb} 2g`] : []),
+  ].join(', ');
+  return {
+    name: `${slot} ${grain.toLowerCase()} bowl`,
+    ingredients,
+    nutrition: 'approx. 360 kcal, 14g protein, 58g carbs, 8g fat, 7g fibre',
+    note: 'Simple seasonal preparation.',
+    prepTimeMinutes: slot === 'Snacks' ? 8 : 20,
+    herbs: herb ? [herb] : [],
+  };
+}
+
+function selectMealOption(
+  targetDosha: Dosha,
+  slot: MealSlot,
+  dayIndex: number,
+  forbidden: string[],
+): MealOption {
+  const safe = MEAL_OPTIONS[targetDosha][slot].filter((option) => !containsForbiddenToken(mealText(option), forbidden));
+  if (safe.length > 0) return safe[dayIndex % safe.length];
+  return synthesizeMealOption(slot, forbidden);
+}
+
+export function deterministicDietPlan(
+  targetDosha: Dosha,
+  budgetWeeklyINR: number,
+  dietaryPreference?: string,
+  allergies?: string[],
+  restrictions?: string[],
+): DietPlanShape {
   const days: DayPlanShape['dayName'][] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const template = MEAL_TEMPLATES[targetDosha];
-  const calorieTargets = targetDosha === 'Kapha' ? [1650, 1700, 1750] : targetDosha === 'Pitta' ? [1950, 2000, 2050] : [2000, 2050, 2100];
-  const weeklyPlan: DayPlanShape[] = days.map((dayName, index) => {
-    const base = calorieTargets[index % calorieTargets.length];
-    const split = [
-      { slot: 'Breakfast' as const, name: template.breakfast, pct: 0.25, prep: 15 },
-      { slot: 'Lunch' as const, name: template.lunch, pct: 0.35, prep: 25 },
-      { slot: 'Snacks' as const, name: template.snacks, pct: 0.12, prep: 8 },
-      { slot: 'Dinner' as const, name: template.dinner, pct: 0.28, prep: 20 },
-    ];
-    const meals: MealItemShape[] = split.map((item, mealIndex) => ({
-      id: mealId(`${targetDosha}-${dayName}-${item.slot}`),
-      name: item.name,
-      timeSlot: item.slot,
-      description: `${targetDosha}-pacifying ${item.slot.toLowerCase()} option${dietaryPreference ? ` (${dietaryPreference})` : ''}.`,
-      calories: Math.round(base * item.pct),
-      herbsUsed: template.herbs.slice(0, 2 + (mealIndex % 2)),
-      doshaSuitability: [targetDosha, ...(['Vata', 'Pitta', 'Kapha'] as Dosha[]).filter((d) => d !== targetDosha).slice(0, 1)] as Dosha[],
-      prepTimeMinutes: item.prep,
-    }));
+  const forbidden = deriveForbiddenTokens([
+    ...(allergies ?? []),
+    ...(restrictions ?? []),
+    ...(dietaryPreference ? [dietaryPreference] : []),
+  ]);
+  const slots: MealSlot[] = ['Breakfast', 'Lunch', 'Snacks', 'Dinner'];
+  const waterByDosha: Record<Dosha, number> = { Vata: 2.5, Pitta: 3.0, Kapha: 2.5 };
+  const teas = TEA_OPTIONS[targetDosha].filter((tea) => !containsForbiddenToken(tea, forbidden));
+
+  const weeklyPlan: DayPlanShape[] = days.map((dayName, dayIndex) => {
+    const meals: MealItemShape[] = slots.map((slot, slotIndex) => {
+      const option = selectMealOption(targetDosha, slot, dayIndex, forbidden);
+      const herbs = option.herbs.filter((herb) => !containsForbiddenToken(herb, forbidden));
+      const description = [
+        option.note,
+        `Ingredients: ${option.ingredients}.`,
+        `Approx. per serving: ${option.nutrition}.`,
+        `Suitable for ${targetDosha}-predominant constitution${dietaryPreference ? `; ${dietaryPreference} preference` : ''}.`,
+        'Nutrition values are estimates, not laboratory-verified.',
+      ].join(' ');
+      const baseCalories = Math.round(Number.parseInt(option.nutrition, 10));
+      const calories = Number.isFinite(baseCalories) ? baseCalories : 300;
+      return {
+        id: mealId(`${targetDosha}-${dayName}-${slot}-${dayIndex}-${slotIndex}`),
+        name: option.name,
+        timeSlot: slot,
+        description,
+        calories,
+        herbsUsed: herbs,
+        doshaSuitability: [targetDosha, ...(['Vata', 'Pitta', 'Kapha'] as Dosha[]).filter((d) => d !== targetDosha).slice(0, 1)],
+        prepTimeMinutes: option.prepTimeMinutes,
+      };
+    });
     return {
       dayName,
       meals,
       totalCalories: meals.reduce((sum, meal) => sum + meal.calories, 0),
-      waterIntakeLiters: targetDosha === 'Pitta' ? 3.0 : 2.5,
-      dailyHerbalTea: template.tea,
+      waterIntakeLiters: waterByDosha[targetDosha],
+      dailyHerbalTea: teas.length > 0 ? teas[dayIndex % teas.length] : 'Plain warm herbal infusion',
     };
   });
 
-  const allergiesList = (allergies ?? []).map((item) => item.trim()).filter(Boolean);
-  const grocery = [
-    'Basmati rice',
-    'Moong dal',
-    'Seasonal vegetables',
-    'Pure A2 ghee',
-    'Ginger',
-    'Cumin',
-    'Coriander',
-    'Tulsi leaves',
-    'Sweet fruits',
-    'Herbal tea herbs',
-  ].filter((item) => !allergiesList.some((allergy) => item.toLowerCase().includes(allergy.toLowerCase())));
-  // Keep grocery list realistic against the weekly budget.
-  const capped = budgetWeeklyINR > 0 && budgetWeeklyINR < 1500 ? grocery.slice(0, 7) : grocery;
+  let groceryList = GROCERY_OPTIONS[targetDosha].filter((item) => !containsForbiddenToken(item, forbidden));
+  if (groceryList.length < 3) {
+    for (const fallbackItem of ['Seasonal vegetables (2kg)', 'Rice (1kg)', 'Moong dal (500g)', 'Seasonal fruits (1kg)']) {
+      if (groceryList.length >= 3) break;
+      if (!containsForbiddenToken(fallbackItem, forbidden) && !groceryList.includes(fallbackItem)) {
+        groceryList.push(fallbackItem);
+      }
+    }
+  }
+  if (groceryList.length === 0) groceryList = ['Seasonal produce'];
+
+  const cap = budgetWeeklyINR < 800 ? 4 : budgetWeeklyINR < 1500 ? 6 : 10;
 
   return {
     title: `7-Day ${targetDosha}-Balancing Ayurvedic Diet Plan`,
     targetDosha,
     weeklyPlan,
-    groceryList: capped,
+    groceryList: groceryList.slice(0, cap),
   };
 }
-
-export const FALLBACK_RECIPES = [
-  {
-    id: 'rec_amla_infusion',
-    title: 'Amalaki Cooling Herbal Infusion',
-    description: 'A light Pitta-pacifying infusion rich in vitamin C and antioxidants.',
-    prepTimeMinutes: 5,
-    cookTimeMinutes: 10,
-    servings: 2,
-    caloriesPerServing: 35,
-    doshaAffinity: ['Pitta', 'Vata'] as Dosha[],
-    category: 'Herbal Infusion' as const,
-    ingredients: [
-      { name: 'Dried Amalaki', amount: '1 tsp' },
-      { name: 'Coriander seeds', amount: '1/2 tsp', optional: true },
-      { name: 'Water', amount: '2 cups' },
-    ],
-    instructions: ['Boil water and remove from heat.', 'Steep amalaki and coriander for 8 minutes.', 'Strain and sip warm.'],
-    ayurvedicBenefits: ['Pacifies Pitta', 'Supports digestion and immunity'],
-    imageUrl: '/images/recipes/amalaki-infusion.svg',
-  },
-  {
-    id: 'rec_moong_khichdi',
-    title: 'Tridoshic Moong Dal Khichdi',
-    description: 'Easy-to-digest one-pot meal balancing all three doshas.',
-    prepTimeMinutes: 10,
-    cookTimeMinutes: 25,
-    servings: 2,
-    caloriesPerServing: 380,
-    doshaAffinity: ['Vata', 'Pitta', 'Kapha'] as Dosha[],
-    category: 'Kitchari & Grains' as const,
-    ingredients: [
-      { name: 'Moong dal', amount: '1/2 cup' },
-      { name: 'Basmati rice', amount: '1/2 cup' },
-      { name: 'Ghee', amount: '1 tsp' },
-      { name: 'Cumin and turmeric', amount: '1/2 tsp each' },
-    ],
-    instructions: ['Rinse dal and rice.', 'Temper cumin in ghee, add turmeric.', 'Add dal, rice, water and cook until soft.', 'Finish with coriander.'],
-    ayurvedicBenefits: ['Kind to agni', 'Supports gentle detox'],
-    imageUrl: '/images/recipes/moong-khichdi.svg',
-  },
-  {
-    id: 'rec_tulsi_ginger_tea',
-    title: 'Tulsi Ginger Kapha Tea',
-    description: 'Warming herbal tea that clears congestion and supports metabolism.',
-    prepTimeMinutes: 3,
-    cookTimeMinutes: 7,
-    servings: 2,
-    caloriesPerServing: 10,
-    doshaAffinity: ['Kapha', 'Vata'] as Dosha[],
-    category: 'Herbal Infusion' as const,
-    ingredients: [
-      { name: 'Tulsi leaves', amount: '6-8 leaves' },
-      { name: 'Fresh ginger', amount: '1/2 inch grated' },
-      { name: 'Water', amount: '2 cups' },
-    ],
-    instructions: ['Boil water with ginger for 5 minutes.', 'Add tulsi and steep 3 minutes.', 'Strain and serve warm.'],
-    ayurvedicBenefits: ['Clears Kapha congestion', 'Supports respiratory comfort'],
-    imageUrl: '/images/recipes/tulsi-ginger-tea.svg',
-  },
-  {
-    id: 'rec_vegetable_soup',
-    title: 'Vata-Soothing Digestive Soup',
-    description: 'Warm, moist vegetable soup with ghee for grounding nourishment.',
-    prepTimeMinutes: 10,
-    cookTimeMinutes: 25,
-    servings: 2,
-    caloriesPerServing: 180,
-    doshaAffinity: ['Vata'] as Dosha[],
-    category: 'Digestive Soup' as const,
-    ingredients: [
-      { name: 'Carrots and zucchini', amount: '2 cups chopped' },
-      { name: 'Ghee', amount: '1 tsp' },
-      { name: 'Cumin and ginger', amount: '1/2 tsp each' },
-      { name: 'Vegetable stock', amount: '3 cups' },
-    ],
-    instructions: ['Saute spices in ghee.', 'Add vegetables and stock.', 'Simmer until soft and blend lightly.'],
-    ayurvedicBenefits: ['Nourishes Vata', 'Supports hydration and warmth'],
-    imageUrl: '/images/recipes/vegetable-soup.svg',
-  },
-];
-
-export const FALLBACK_FOODS = [
-  {
-    id: 'food_amalaki',
-    name: 'Amalaki (Indian Gooseberry)',
-    sanskritName: 'Amalaki',
-    category: 'Fruits' as const,
-    ayurvedicProperties: { rasa: 'Sour, Sweet, Bitter, Astringent', virya: 'Cooling' as const, vipaka: 'Sweet', doshaEffect: 'Pacifies Pitta and Vata, mild Kapha increase' },
-    nutritionalFacts: { servingSize: '100 g', calories: 44, proteinGrams: 0.9, carbsGrams: 10.2, fatGrams: 0.4, fiberGrams: 4.3, keyVitamins: ['Vitamin C', 'Vitamin A'] },
-    therapeuticUses: ['Antioxidant support', 'Digestive tonic', 'Pitta pacification'],
-    relatedRecipes: ['Amalaki Cooling Herbal Infusion'],
-  },
-  {
-    id: 'food_moong',
-    name: 'Green Gram (Moong Dal)',
-    sanskritName: 'Mudga',
-    category: 'Grains & Pulses' as const,
-    ayurvedicProperties: { rasa: 'Sweet, Astringent', virya: 'Cooling' as const, vipaka: 'Sweet', doshaEffect: 'Pacifies Pitta and Kapha, mild Vata balancing' },
-    nutritionalFacts: { servingSize: '100 g cooked', calories: 105, proteinGrams: 7.6, carbsGrams: 19, fatGrams: 0.4, fiberGrams: 7.6, keyVitamins: ['Folate', 'Vitamin B1'] },
-    therapeuticUses: ['Light protein source', 'Easy digestion', 'Detox support'],
-    relatedRecipes: ['Tridoshic Moong Dal Khichdi'],
-  },
-  {
-    id: 'food_ghee',
-    name: 'Pure A2 Ghee',
-    sanskritName: 'Ghrita',
-    category: 'Oils & Ghee' as const,
-    ayurvedicProperties: { rasa: 'Sweet', virya: 'Heating' as const, vipaka: 'Sweet', doshaEffect: 'Pacifies Vata and Pitta, may increase Kapha' },
-    nutritionalFacts: { servingSize: '1 tsp (5 g)', calories: 45, proteinGrams: 0, carbsGrams: 0, fatGrams: 5, fiberGrams: 0, keyVitamins: ['Vitamin A', 'Vitamin K2'] },
-    therapeuticUses: ['Cellular lubrication', 'Digestive fire support', 'Nutrient absorption'],
-    relatedRecipes: ['Tridoshic Moong Dal Khichdi', 'Vata-Soothing Digestive Soup'],
-  },
-  {
-    id: 'food_turmeric',
-    name: 'Turmeric',
-    sanskritName: 'Haridra',
-    category: 'Herbs & Spices' as const,
-    ayurvedicProperties: { rasa: 'Bitter, Pungent, Astringent', virya: 'Heating' as const, vipaka: 'Pungent', doshaEffect: 'Pacifies Kapha and Vata, may increase Pitta in excess' },
-    nutritionalFacts: { servingSize: '1 tsp (3 g)', calories: 9, proteinGrams: 0.3, carbsGrams: 2, fatGrams: 0.1, fiberGrams: 0.7, keyVitamins: ['Iron', 'Manganese'] },
-    therapeuticUses: ['Anti-inflammatory', 'Joint comfort', 'Skin health'],
-    relatedRecipes: ['Tridoshic Moong Dal Khichdi'],
-  },
-];
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

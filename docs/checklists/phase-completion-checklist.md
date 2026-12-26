@@ -5,7 +5,7 @@
 - [ ] All Phase 1 tables verified with primary keys, unique constraints, and foreign key relations.
 - [ ] Explicit B-tree and composite indexes created for query optimization.
 - [ ] Baseline seeds populated (default roles, verified Ayurvedic doctors, organic products, admin account).
-- [ ] Automated backup script (`pg_dump`) tested and verified.
+- [x] Automated encrypted backup/restore (`npm run --prefix backend db:backup` / `db:restore`) tested locally with manifest verification and guarded restore; production PITR/off-site retention and key escrow remain deployment controls.
 
 ## 2. API Gateway & Microservices Verification
 - [ ] API Gateway running on port 8080 as the single ingress point.

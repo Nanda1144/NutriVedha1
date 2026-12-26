@@ -1,3 +1,4 @@
+import './env.js';
 import { logger } from './logger.js';
 
 const NOTIFICATION_URL = (process.env.NOTIFICATION_SERVICE_URL ?? 'http://localhost:3010').replace(/\/+$/, '');
@@ -53,9 +54,10 @@ export interface NotificationPayload {
 }
 
 /** Fire-and-forget in-app notification emission via Member 4 internal API. */
-export async function notify(payload: NotificationPayload): Promise<void> {
-  if (!payload.recipientId) return;
-  await postInternal('/internal/notifications', NOTIFICATION_URL, payload as unknown as Record<string, unknown>);
+export function notify(payload: NotificationPayload): Promise<void> {
+  if (!payload.recipientId) return Promise.resolve();
+  void postInternal('/internal/notifications', NOTIFICATION_URL, payload as unknown as Record<string, unknown>);
+  return Promise.resolve();
 }
 
 export interface AuditPayload {
@@ -71,17 +73,23 @@ export interface AuditPayload {
 }
 
 /** Fire-and-forget append-only audit event via Member 4 internal API. */
-export async function audit(payload: AuditPayload): Promise<void> {
-  await postInternal('/internal/analytics/audit-logs', ANALYTICS_URL, payload as unknown as Record<string, unknown>);
+export function audit(payload: AuditPayload): Promise<void> {
+  void postInternal('/internal/analytics/audit-logs', ANALYTICS_URL, payload as unknown as Record<string, unknown>);
+  return Promise.resolve();
 }
 
-export async function activity(userId: string | undefined, eventName: string, eventData?: Record<string, unknown>): Promise<void> {
-  if (!userId) return;
-  await postInternal('/internal/analytics/activity-events', ANALYTICS_URL, {
+export function activity(
+  userId: string | undefined,
+  eventName: string,
+  eventData?: Record<string, unknown>,
+): Promise<void> {
+  if (!userId) return Promise.resolve();
+  void postInternal('/internal/analytics/activity-events', ANALYTICS_URL, {
     userId,
     eventName,
     eventData: eventData ?? {},
   });
+  return Promise.resolve();
 }
 
 export async function callInternal<T = unknown>(

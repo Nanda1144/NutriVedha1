@@ -74,11 +74,12 @@ export function mapVerificationStatus(status: unknown): string {
   return raw;
 }
 
-export function adminVerificationStatus(status: unknown): 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' {
+export function adminVerificationStatus(status: unknown): 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | 'INACTIVE' {
   const raw = String(status ?? '').toUpperCase();
   if (raw === 'APPROVED') return 'APPROVED';
   if (raw === 'REJECTED') return 'REJECTED';
-  if (raw === 'SUSPENDED' || raw === 'INACTIVE') return 'SUSPENDED';
+  if (raw === 'SUSPENDED') return 'SUSPENDED';
+  if (raw === 'INACTIVE') return 'INACTIVE';
   return 'PENDING';
 }
 
@@ -121,14 +122,14 @@ export function mapNutritionistProfile(row: Record<string, any>, documents: Reco
     verificationStatus: mapVerificationStatus(row.verification_status),
     verificationRemarks: row.verification_remarks ?? '',
     documents: documents.map(mapNutritionistDocument),
-    availability: row.availability ?? '',
+    availability: typeof row.availability === 'string' ? row.availability : row.availability ? JSON.stringify(row.availability) : '',
     notificationPreferences: prefs,
   };
 }
 
 export async function ensureNutritionist(userId: string, email?: string): Promise<Record<string, any>> {
   const existing = await db.one(
-    `SELECT * FROM nutritionist_profiles WHERE user_id::text = $1 OR id::text = $1 ORDER BY (user_id::text = $1) DESC LIMIT 1`,
+    `SELECT * FROM nutritionist_profiles WHERE user_id::text = $1 LIMIT 1`,
     [userId],
   );
   if (existing) return existing;
@@ -211,11 +212,32 @@ export async function getAssignedPatient(
   if (row.access_level === 'Consent pending') {
     throw forbidden('Patient consent is pending for this record.');
   }
-  const allowedFields = Array.isArray(row.authorized_fields) ? row.authorized_fields : [];
-  if (field && row.access_level === 'Limited access' && allowedFields.length > 0 && !allowedFields.includes(field)) {
-    throw forbidden(`Access to ${field} is not authorized for this patient.`);
+  if (field && row.access_level === 'Limited access') {
+    const requestedField = normalizeAuthorizedField(field);
+    const allowedFields = (Array.isArray(row.authorized_fields) ? row.authorized_fields : []).map(normalizeAuthorizedField);
+    if (!allowedFields.includes(requestedField)) {
+      throw forbidden(`Access to ${field} is not authorized for this patient.`);
+    }
   }
   return row;
+}
+
+export function normalizeAuthorizedField(value: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+}
+
+export function isFieldAuthorizedForRow(row: Record<string, any> | null | undefined, field: string): boolean {
+  const accessLevel = String(row?.access_level ?? 'Full access');
+  if (accessLevel === 'Consent pending') return false;
+  if (accessLevel === 'Limited access') {
+    const fields = Array.isArray(row?.authorized_fields) ? row!.authorized_fields : [];
+    return fields.map(normalizeAuthorizedField).includes(normalizeAuthorizedField(field));
+  }
+  return true;
 }
 
 export async function notifyNutritionistSelf(
