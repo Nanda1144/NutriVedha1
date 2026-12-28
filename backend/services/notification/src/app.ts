@@ -74,13 +74,13 @@ const bannerSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
     subtitle: z.string().trim().max(300).optional(),
-    targetUrl: z.string().trim().optional(),
-    imageUrl: z.string().trim().optional(),
+    targetUrl: z.string().trim().regex(/^$|^https?:\/\/|^\/(?!\/)/, 'Use an http(s) or site-relative URL.').optional(),
+    imageUrl: z.string().trim().regex(/^$|^https?:\/\/|^\/(?!\/)/, 'Use an http(s) or site-relative URL.').optional(),
     status: z.enum(['PUBLISHED', 'DRAFT', 'ARCHIVED']).optional(),
     placement: z.enum(['HERO', 'PROMO_STRIP', 'FOOTER_CALLOUT']).optional(),
     priority: z.coerce.number().int().optional(),
-    startDate: z.string().trim().optional().nullable(),
-    endDate: z.string().trim().optional().nullable(),
+    startDate: z.iso.datetime({ offset: true }).or(z.iso.date()).optional().nullable(),
+    endDate: z.iso.datetime({ offset: true }).or(z.iso.date()).optional().nullable(),
   })
   .passthrough();
 
@@ -91,6 +91,7 @@ const faqSchema = z
     category: z.string().trim().min(1).max(50).optional(),
     isPublished: z.boolean().optional(),
     displayOrder: z.coerce.number().int().optional(),
+    audience: z.array(z.string().trim().min(1).max(50)).min(1).optional(),
   })
   .passthrough();
 
@@ -101,6 +102,8 @@ const announcementSchema = z
     type: z.enum(['INFO', 'MAINTENANCE', 'PROMOTION', 'CRITICAL']).optional(),
     isPublished: z.boolean().optional(),
     targetAudience: z.string().trim().max(50).optional(),
+    startsAt: z.iso.datetime({ offset: true }).optional().nullable(),
+    endsAt: z.iso.datetime({ offset: true }).optional().nullable(),
   })
   .passthrough();
 
@@ -124,6 +127,18 @@ function normalizePreferenceKey(value: unknown): string {
   return String(value ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+}
+
+function assertDateRange(start: unknown, end: unknown): void {
+  if (start && end && new Date(end as string) <= new Date(start as string)) {
+    throw badRequest('The end date must be after the start date.');
+  }
+}
+
+async function auditPublish(req: Request, targetType: string, targetId: string): Promise<void> {
+  const auth = getAuth(req);
+  await audit({ actorId: auth.userId, actorRole: auth.role, action: 'CONTENT_PUBLISH', targetType, targetId,
+    description: `Published ${targetType}.` });
 }
 
 function mapNotification(row: Record<string, any>) {
@@ -830,6 +845,7 @@ export function createAdminRouter(): express.Router {
       const parsed = bannerSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw badRequest('Invalid banner payload.', parsed.error.flatten());
       const b = parsed.data;
+      assertDateRange(b.startDate, b.endDate);
       const row = await db.one(
         `INSERT INTO banners (title, subtitle, target_url, image_url, status, placement, priority, start_date, end_date, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
@@ -846,6 +862,7 @@ export function createAdminRouter(): express.Router {
           getAuth(req).userId,
         ],
       );
+      if (row!.status === 'PUBLISHED') await auditPublish(req, 'banner', row!.id);
       sendRaw(
         res,
         {
@@ -874,6 +891,10 @@ export function createAdminRouter(): express.Router {
       const b = partial.data;
       const current = await db.one(`SELECT * FROM banners WHERE id = $1`, [req.params.id]);
       if (!current) throw notFound('Banner not found.');
+      assertDateRange(
+        b.startDate !== undefined ? b.startDate : current.start_date,
+        b.endDate !== undefined ? b.endDate : current.end_date,
+      );
       const row = await db.one(
         `UPDATE banners SET title = $2, subtitle = $3, target_url = $4, image_url = $5, status = $6, placement = $7,
            priority = $8, start_date = $9, end_date = $10, updated_at = NOW()
@@ -891,6 +912,7 @@ export function createAdminRouter(): express.Router {
           b.endDate !== undefined ? b.endDate : current.end_date,
         ],
       );
+      if (row!.status === 'PUBLISHED' && current.status !== 'PUBLISHED') await auditPublish(req, 'banner', row!.id);
       sendRaw(res, {
         id: row!.id,
         title: row!.title,
@@ -923,6 +945,7 @@ export function createAdminRouter(): express.Router {
     category: row.category ?? 'GENERAL',
     isPublished: Boolean(row.is_published),
     displayOrder: Number(row.display_order ?? 0),
+    audience: row.audience ?? ['ALL'],
   });
 
   router.get(
@@ -940,10 +963,11 @@ export function createAdminRouter(): express.Router {
       if (!parsed.success) throw badRequest('Invalid FAQ payload.', parsed.error.flatten());
       const f = parsed.data;
       const row = await db.one(
-        `INSERT INTO faqs (question, answer, category, is_published, display_order)
-         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [f.question, f.answer, f.category ?? 'GENERAL', f.isPublished ?? false, f.displayOrder ?? 0],
+        `INSERT INTO faqs (question, answer, category, is_published, display_order, audience)
+         VALUES ($1,$2,$3,$4,$5,$6::text[]) RETURNING *`,
+        [f.question, f.answer, f.category ?? 'GENERAL', f.isPublished ?? false, f.displayOrder ?? 0, f.audience ?? ['ALL']],
       );
+      if (row!.is_published) await auditPublish(req, 'faq', row!.id);
       sendRaw(res, mapFaq(row!), 201);
     }),
   );
@@ -958,7 +982,8 @@ export function createAdminRouter(): express.Router {
       if (!current) throw notFound('FAQ not found.');
       const f = partial.data;
       const row = await db.one(
-        `UPDATE faqs SET question = $2, answer = $3, category = $4, is_published = $5, display_order = $6, updated_at = NOW()
+        `UPDATE faqs SET question = $2, answer = $3, category = $4, is_published = $5, display_order = $6,
+           audience = COALESCE($7::text[], audience), updated_at = NOW()
          WHERE id = $1 RETURNING *`,
         [
           req.params.id,
@@ -967,8 +992,10 @@ export function createAdminRouter(): express.Router {
           f.category ?? current.category,
           f.isPublished ?? current.is_published,
           f.displayOrder ?? current.display_order,
+          f.audience ?? null,
         ],
       );
+      if (row!.is_published && !current.is_published) await auditPublish(req, 'faq', row!.id);
       sendRaw(res, mapFaq(row!));
     }),
   );
@@ -990,6 +1017,8 @@ export function createAdminRouter(): express.Router {
     type: row.type ?? 'INFO',
     isPublished: Boolean(row.is_published),
     targetAudience: row.target_audience ?? 'ALL',
+    startsAt: iso(row.starts_at),
+    endsAt: iso(row.ends_at),
     createdAt: iso(row.created_at),
   });
 
@@ -1007,11 +1036,14 @@ export function createAdminRouter(): express.Router {
       const parsed = announcementSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw badRequest('Invalid announcement payload.', parsed.error.flatten());
       const a = parsed.data;
+      assertDateRange(a.startsAt, a.endsAt);
       const row = await db.one(
-        `INSERT INTO announcements (title, message, type, is_published, target_audience)
-         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [a.title, a.message, a.type ?? 'INFO', a.isPublished ?? false, a.targetAudience ?? 'ALL'],
+        `INSERT INTO announcements (title, message, type, is_published, target_audience, starts_at, ends_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [a.title, a.message, a.type ?? 'INFO', a.isPublished ?? false, a.targetAudience ?? 'ALL',
+          a.startsAt ?? null, a.endsAt ?? null],
       );
+      if (row!.is_published) await auditPublish(req, 'announcement', row!.id);
       sendRaw(res, mapAnnouncement(row!), 201);
     }),
   );
@@ -1025,8 +1057,12 @@ export function createAdminRouter(): express.Router {
       const current = await db.one(`SELECT * FROM announcements WHERE id = $1`, [req.params.id]);
       if (!current) throw notFound('Announcement not found.');
       const a = partial.data;
+      const startsAt = a.startsAt !== undefined ? a.startsAt : current.starts_at;
+      const endsAt = a.endsAt !== undefined ? a.endsAt : current.ends_at;
+      assertDateRange(startsAt, endsAt);
       const row = await db.one(
-        `UPDATE announcements SET title = $2, message = $3, type = $4, is_published = $5, target_audience = $6, updated_at = NOW()
+        `UPDATE announcements SET title = $2, message = $3, type = $4, is_published = $5, target_audience = $6,
+           starts_at = $7, ends_at = $8, updated_at = NOW()
          WHERE id = $1 RETURNING *`,
         [
           req.params.id,
@@ -1035,8 +1071,11 @@ export function createAdminRouter(): express.Router {
           a.type ?? current.type,
           a.isPublished ?? current.is_published,
           a.targetAudience ?? current.target_audience,
+          startsAt,
+          endsAt,
         ],
       );
+      if (row!.is_published && !current.is_published) await auditPublish(req, 'announcement', row!.id);
       sendRaw(res, mapAnnouncement(row!));
     }),
   );
@@ -1099,10 +1138,13 @@ export function createPublicContentRouter(): express.Router {
 
   router.get(
     '/announcements',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
+      const audience = typeof req.query.audience === 'string' ? req.query.audience : null;
       const rows = await db.many(
         `SELECT * FROM announcements WHERE is_published = TRUE AND (starts_at IS NULL OR starts_at <= NOW())
-         AND (ends_at IS NULL OR ends_at >= NOW()) ORDER BY created_at DESC`,
+         AND (ends_at IS NULL OR ends_at >= NOW())
+         AND ($1::text IS NULL OR target_audience IN ('ALL', $1)) ORDER BY created_at DESC`,
+        [audience],
       );
       sendOk(res, rows.map((row) => ({
         id: row.id,
@@ -1139,6 +1181,7 @@ export function createApp(): Express {
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor(process.uptime()),
       db: healthy ? 'UP' : 'DOWN',
+      adapters: { inApp: 'configured', email: 'not_configured', sms: 'not_configured', push: 'not_configured' },
     });
   });
 
