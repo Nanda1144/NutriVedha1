@@ -4,9 +4,11 @@ import helmet from 'helmet';
 import cors from 'cors';
 import { z } from 'zod';
 import {
+  activity,
   asyncHandler,
   audit,
   badRequest,
+  conflict,
   db,
   getAuth,
   notFound,
@@ -111,6 +113,11 @@ function iso(value: unknown): string | undefined {
   if (value instanceof Date) return value.toISOString();
   const parsed = new Date(String(value));
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+}
+
+function assertMandatoryKept(incoming: Record<string, unknown>): void {
+  const blocked = Object.entries(incoming).filter(([key, value]) => value === false && /security|critical/i.test(key));
+  if (blocked.length) throw badRequest('Security and critical alerts cannot be disabled.');
 }
 
 function normalizePreferenceKey(value: unknown): string {
@@ -264,14 +271,7 @@ export async function createNotification(payload: z.infer<typeof notificationSch
     ],
   );
 
-  if (userId) {
-    void db
-      .query(
-        `INSERT INTO activity_events (user_id, event_name, event_data) VALUES ($1, 'NOTIFICATION_CREATED', $2::jsonb)`,
-        [userId, JSON.stringify({ notificationId: row?.id, type: payload.type })],
-      )
-      .catch(() => undefined);
-  }
+  await activity(userId ?? undefined, 'NOTIFICATION_SENT', { notificationId: row?.id, type: payload.type });
 
   return { id: row?.id, skipped: false };
 }
@@ -310,7 +310,7 @@ function mapCampaign(row: Record<string, any>) {
     audience: row.audience,
     targetCount: Number(stats.sent ?? stats.target ?? 0),
     deliveredCount: Number(stats.delivered ?? stats.sent ?? 0),
-    readCount: Number(stats.readCount ?? 0),
+    readCount: Number(row.read_count ?? 0),
     status: mappedStatus,
     sentAt: iso(row.sent_at),
     createdBy: row.created_by ?? 'System',
@@ -318,6 +318,45 @@ function mapCampaign(row: Record<string, any>) {
     channels: Array.isArray(row.channels) ? row.channels : ['IN_APP'],
     scheduledAt: iso(row.scheduled_at),
   };
+}
+
+const CAMPAIGN_SELECT = `SELECT c.*, (SELECT COUNT(*)::int FROM notifications n
+    WHERE n.metadata->>'campaignId' = c.id::text AND n.is_read) AS read_count FROM notification_campaigns c`;
+
+/** Stores one in-app notification per recipient who has not opted out. Email, SMS and push have no adapter yet. */
+async function deliverCampaign(client: any, campaign: Record<string, any>) {
+  const stats = campaign.stats ?? {};
+  const { recipients } = await resolveAudience(String(campaign.audience).split(','), stats.recipientIds, undefined);
+  const type = String(stats.type ?? 'BROADCAST').slice(0, 80);
+  let sent = 0;
+  for (const recipient of recipients) {
+    if (await isNotificationSuppressed(recipient.type, recipient.id, type, campaign.category, 'NORMAL')) continue;
+    const userId = recipient.type === 'USER' && isUuid(recipient.id) ? recipient.id : null;
+    await client.query(
+      `INSERT INTO notifications
+         (recipient_type, recipient_id, user_id, type, title, message, link, category, priority, metadata, is_read)
+       VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, 'NORMAL', $9::jsonb, FALSE)`,
+      [recipient.type, recipient.id, userId, type, campaign.title, campaign.message, stats.link ?? null,
+        campaign.category, JSON.stringify({ campaignId: campaign.id })],
+    );
+    sent += 1;
+  }
+  await client.query(
+    `UPDATE notification_campaigns SET status = 'SENT', sent_at = NOW(), updated_at = NOW(), stats = $2::jsonb WHERE id = $1`,
+    [campaign.id, JSON.stringify({ ...stats, target: recipients.length, sent, delivered: sent,
+      skipped: recipients.length - sent, failed: 0 })],
+  );
+}
+
+/** Sends campaigns whose time has come. Row locks stop two instances sending the same one. */
+export async function dispatchDueCampaigns(): Promise<void> {
+  await db.transaction(async (client) => {
+    const due = await client.query(
+      `SELECT * FROM notification_campaigns WHERE status = 'SCHEDULED' AND scheduled_at <= NOW()
+       ORDER BY scheduled_at LIMIT 5 FOR UPDATE SKIP LOCKED`,
+    );
+    for (const campaign of due.rows) await deliverCampaign(client, campaign);
+  });
 }
 
 async function resolveAudience(
@@ -361,6 +400,12 @@ async function resolveAudience(
       } catch {
         // Optional provider table.
       }
+    } else if (label === 'FARMERS' || label === 'DELIVERY') {
+      const rows = await db.many(
+        `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.name = $1 AND u.is_active = TRUE`,
+        [label === 'FARMERS' ? 'Farmer' : 'DeliveryPartner'],
+      );
+      for (const row of rows) add('USER', row.id);
     } else if (label === 'TRAINERS' || label === 'TRAINER' || label === 'FITNESS_PARTNERS') {
       try {
         const rows = await db.many(
@@ -419,19 +464,28 @@ export function createUserRouter(): express.Router {
            AND ((recipient_type = 'USER' AND recipient_id = $1) OR (recipient_type IS NULL AND user_id::text = $1))`,
         [auth.userId],
       );
+      const filters = [
+        typeof req.query.type === 'string' ? req.query.type : null,
+        typeof req.query.category === 'string' ? req.query.category : null,
+        req.query.isRead === 'true' ? true : req.query.isRead === 'false' ? false : null,
+      ];
+      const filterSql = (from: number) =>
+        ` AND ($${from}::text IS NULL OR type = $${from}) AND ($${from + 1}::text IS NULL OR category = $${from + 1})` +
+        ` AND ($${from + 2}::boolean IS NULL OR is_read = $${from + 2})`;
       const totalRow = await db.one(
         `SELECT COUNT(*)::int AS count FROM notifications
          WHERE deleted_at IS NULL
-           AND ((recipient_type = 'USER' AND recipient_id = $1) OR (recipient_type IS NULL AND user_id::text = $1))`,
-        [auth.userId],
+           AND ((recipient_type = 'USER' AND recipient_id = $1) OR (recipient_type IS NULL AND user_id::text = $1))${filterSql(2)}`,
+        [auth.userId, ...filters],
       );
       const rows = await db.many(
         `SELECT * FROM notifications
          WHERE deleted_at IS NULL
            AND ((recipient_type = 'USER' AND recipient_id = $1) OR (recipient_type IS NULL AND user_id::text = $1))
+           ${filterSql(4)}
          ORDER BY created_at DESC
          LIMIT $2 OFFSET $3`,
-        [auth.userId, limit, offset],
+        [auth.userId, limit, offset, ...filters],
       );
       const total = Number(totalRow?.count ?? 0);
       sendOk(res, rows.map(mapNotification), 200, {
@@ -460,6 +514,7 @@ export function createUserRouter(): express.Router {
       const parsed = preferenceSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw badRequest('Invalid notification preferences.', parsed.error.flatten());
       const incoming = parsed.data.preferences ?? (req.body as Record<string, unknown>);
+      assertMandatoryKept(incoming);
       const current = await loadPreferences('USER', auth.userId);
       const merged = { ...current, ...incoming };
       await db.query(
@@ -496,11 +551,11 @@ export function createUserRouter(): express.Router {
         `UPDATE notifications SET is_read = TRUE, read_at = NOW()
          WHERE id = $1 AND deleted_at IS NULL
            AND ((recipient_type = 'USER' AND recipient_id = $2) OR (recipient_type IS NULL AND user_id::text = $2))
-         RETURNING id, is_read, read_at`,
+         RETURNING *`,
         [req.params.id, auth.userId],
       );
       if (!updated) throw notFound('Notification not found.');
-      sendOk(res, mapNotification({ ...updated, title: '', message: '', created_at: new Date() }));
+      sendOk(res, mapNotification(updated));
     }),
   );
 
@@ -584,6 +639,7 @@ export function createProviderRouter(recipientType: NotificationRecipientType, r
       const parsed = preferenceSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw badRequest('Invalid notification preferences.', parsed.error.flatten());
       const incoming = parsed.data.preferences ?? (req.body as Record<string, unknown>);
+      assertMandatoryKept(incoming);
       const current = await loadPreferences(recipientType, auth.userId);
       const merged = { ...current, ...incoming };
       await db.query(
@@ -641,10 +697,21 @@ export function createAdminRouter(): express.Router {
         limit: 20,
         maxLimit: 100,
       });
-      const totalRow = await db.one(`SELECT COUNT(*)::int AS count FROM notification_campaigns`);
+      const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+      const date = (value: unknown) => {
+        const raw = text(value);
+        if (raw && Number.isNaN(Date.parse(raw))) throw badRequest('Invalid date filter.');
+        return raw;
+      };
+      const filters = [text(req.query.type), text(req.query.channel), text(req.query.status),
+        date(req.query.dateFrom), date(req.query.dateTo)];
+      const where = ` WHERE ($1::text IS NULL OR c.category = $1) AND ($2::text IS NULL OR $2 = ANY(c.channels))
+        AND ($3::text IS NULL OR c.status = $3) AND ($4::timestamptz IS NULL OR c.created_at >= $4)
+        AND ($5::timestamptz IS NULL OR c.created_at <= $5)`;
+      const totalRow = await db.one(`SELECT COUNT(*)::int AS count FROM notification_campaigns c${where}`, filters);
       const rows = await db.many(
-        `SELECT * FROM notification_campaigns ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
-        [limit, offset],
+        `${CAMPAIGN_SELECT}${where} ORDER BY c.created_at DESC LIMIT $6 OFFSET $7`,
+        [...filters, limit, offset],
       );
       const total = Number(totalRow?.count ?? 0);
       sendRaw(res, {
@@ -661,7 +728,7 @@ export function createAdminRouter(): express.Router {
     '/notifications/:id',
     asyncHandler(async (req, res) => {
       if (!isUuid(req.params.id)) throw badRequest('Invalid notification campaign id.');
-      const row = await db.one(`SELECT * FROM notification_campaigns WHERE id = $1`, [req.params.id]);
+      const row = await db.one(`${CAMPAIGN_SELECT} WHERE c.id = $1`, [req.params.id]);
       if (!row) throw notFound('Notification campaign not found.');
       sendRaw(res, mapCampaign(row));
     }),
@@ -686,48 +753,19 @@ export function createAdminRouter(): express.Router {
       const category = input.category ?? input.type ?? 'SYSTEM';
 
       await db.transaction(async (client) => {
-        await client.query(
+        const inserted = await client.query(
           `INSERT INTO notification_campaigns
-             (id, title, message, category, audience, channels, status, scheduled_at, sent_at, created_by, stats)
-           VALUES ($1, $2, $3, $4, $5, $6::text[], $7, $8, CASE WHEN $7 = 'SENT' THEN NOW() ELSE NULL END, $9, $10::jsonb)`,
-          [
-            campaignId,
-            input.title,
-            message,
-            category.slice(0, 50),
-            audienceLabel,
-            channels,
-            isScheduled ? 'SCHEDULED' : 'SENT',
-            scheduledAt,
+             (id, title, message, category, audience, channels, status, scheduled_at, created_by, stats)
+           VALUES ($1, $2, $3, $4, $5, $6::text[], 'SCHEDULED', $7, $8, $9::jsonb) RETURNING *`,
+          [campaignId, input.title, message, category.slice(0, 50), audienceLabel, channels, scheduledAt,
             auth.userId,
-            JSON.stringify({ target: recipients.length, sent: isScheduled ? 0 : recipients.length, delivered: isScheduled ? 0 : recipients.length, failed: 0, readCount: 0 }),
-          ],
+            JSON.stringify({ target: recipients.length, sent: 0, delivered: 0, failed: 0,
+              type: input.type, link: input.link, recipientIds: [...(input.recipientIds ?? []), ...(input.userIds ?? [])] })],
         );
-
-        if (!isScheduled) {
-          for (const recipient of recipients) {
-            const userId = recipient.type === 'USER' && isUuid(recipient.id) ? recipient.id : null;
-            await client.query(
-              `INSERT INTO notifications
-                 (recipient_type, recipient_id, user_id, type, title, message, link, category, priority, metadata, is_read)
-               VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, 'NORMAL', $9::jsonb, FALSE)`,
-              [
-                recipient.type,
-                recipient.id,
-                userId,
-                (input.type ?? 'BROADCAST').slice(0, 80),
-                input.title,
-                message,
-                input.link ?? null,
-                category.slice(0, 50),
-                JSON.stringify({ campaignId }),
-              ],
-            );
-          }
-        }
+        if (!isScheduled) await deliverCampaign(client, inserted.rows[0]);
       });
 
-      const row = await db.one(`SELECT * FROM notification_campaigns WHERE id = $1`, [campaignId]);
+      const row = await db.one(`${CAMPAIGN_SELECT} WHERE c.id = $1`, [campaignId]);
       await audit({
         actorId: auth.userId,
         actorRole: auth.role,
@@ -737,7 +775,7 @@ export function createAdminRouter(): express.Router {
         description: `Broadcast notification "${input.title}" to ${audienceLabel}.`,
         metadata: { audience: audienceLabel, channels, recipients: recipients.length, scheduled: isScheduled },
       });
-      sendCreated(res, mapCampaign(row!));
+      sendRaw(res, mapCampaign(row!), 201);
     }),
   );
 
@@ -746,10 +784,18 @@ export function createAdminRouter(): express.Router {
     asyncHandler(async (req, res) => {
       if (!isUuid(req.params.id)) throw badRequest('Invalid notification campaign id.');
       const row = await db.one(
-        `UPDATE notification_campaigns SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1 RETURNING id`,
+        `UPDATE notification_campaigns SET status = 'CANCELLED', updated_at = NOW()
+         WHERE id = $1 AND status = 'SCHEDULED' RETURNING id`,
         [req.params.id],
       );
-      if (!row) throw notFound('Notification campaign not found.');
+      if (!row) {
+        const exists = await db.one(`SELECT 1 FROM notification_campaigns WHERE id = $1`, [req.params.id]);
+        if (!exists) throw notFound('Notification campaign not found.');
+        throw conflict('Only scheduled campaigns can be cancelled.');
+      }
+      const auth = getAuth(req);
+      await audit({ actorId: auth.userId, actorRole: auth.role, action: 'NOTIFICATION_CANCEL',
+        targetType: 'notification_campaign', targetId: req.params.id, description: 'Cancelled scheduled campaign.' });
       sendRaw(res, { deleted: true, id: req.params.id });
     }),
   );
