@@ -1,16 +1,17 @@
-import { badRequest, conflict, db, forbidden } from '@nutrivedha/shared';
+import { badRequest, conflict, db, forbidden, notFound } from '@nutrivedha/shared';
 import {
-  assertUuid,
   auditEvent,
   ensureNutritionist,
   isoString,
   mapNutritionistDocument,
   mapNutritionistProfile,
+  mapVerificationStatus,
   normalizeNotificationPreferences,
   parseStringArray,
   resolveNutritionistRow,
   toNumber,
 } from '../helpers.js';
+import { removeStoredDocument, storePrivateDocument } from './document-storage.js';
 
 export const NUTRITIONIST_REQUIRED_DOCUMENTS = [
   'Registration Certificate',
@@ -44,21 +45,43 @@ const FIELD_MAP: Record<string, string> = {
   availability: 'availability',
 };
 
-export async function updateProfile(userId: string, patch: Record<string, any>, email?: string) {
-  const row = await ensureNutritionist(userId, email);
-  if (patch.experienceYears !== undefined && Number(patch.experienceYears) < 0) {
-    throw badRequest('experienceYears must be greater than or equal to 0.');
-  }
+function availabilityText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return '';
+  return JSON.stringify(value);
+}
+
+function buildProfileUpdate(
+  patch: Record<string, any>,
+  currentNotificationPreferences?: unknown,
+): { sets: string[]; values: unknown[]; nextIndex: number } {
   const sets: string[] = [];
   const values: unknown[] = [];
   let index = 1;
+
   for (const [key, column] of Object.entries(FIELD_MAP)) {
     if (patch[key] === undefined) continue;
-    sets.push(`${column} = $${index}`);
-    values.push(patch[key]);
+    if (key === 'availability') {
+      if (typeof patch[key] === 'string' || patch[key] === null) {
+        sets.push(`availability = to_jsonb($${index}::text)`);
+        values.push(availabilityText(patch[key]));
+      } else {
+        sets.push(`availability = $${index}::jsonb`);
+        values.push(JSON.stringify(patch[key]));
+      }
+    } else {
+      sets.push(`${column} = $${index}`);
+      values.push(patch[key]);
+    }
     index += 1;
   }
-  const avatar = patch.avatar !== undefined ? patch.avatar : patch.photoUrl;
+
+  const avatar =
+    patch.avatarUrl !== undefined
+      ? patch.avatarUrl
+      : patch.avatar !== undefined
+        ? patch.avatar
+        : patch.photoUrl;
   if (avatar !== undefined) {
     sets.push(`avatar_url = $${index}`);
     values.push(avatar || null);
@@ -76,16 +99,37 @@ export async function updateProfile(userId: string, patch: Record<string, any>, 
   }
   if (patch.notificationPreferences !== undefined) {
     sets.push(`notification_preferences = $${index}::jsonb`);
-    values.push(JSON.stringify(normalizeNotificationPreferences(patch.notificationPreferences)));
+    values.push(
+      JSON.stringify(
+        normalizeNotificationPreferences({
+          ...normalizeNotificationPreferences(currentNotificationPreferences),
+          ...patch.notificationPreferences,
+        }),
+      ),
+    );
     index += 1;
   }
+
+  return { sets, values, nextIndex: index };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505';
+}
+
+export async function updateProfile(userId: string, patch: Record<string, any>, email?: string) {
+  const row = await ensureNutritionist(userId, email);
+  if (patch.experienceYears !== undefined && Number(patch.experienceYears) < 0) {
+    throw badRequest('experienceYears must be greater than or equal to 0.');
+  }
+  const { sets, values, nextIndex } = buildProfileUpdate(patch, row.notification_preferences);
   if (!sets.length) return getProfile(userId, email);
   sets.push('updated_at = NOW()');
   values.push(row.id);
   try {
-    await db.query(`UPDATE nutritionist_profiles SET ${sets.join(', ')} WHERE id = $${index}`, values);
+    await db.query(`UPDATE nutritionist_profiles SET ${sets.join(', ')} WHERE id = $${nextIndex}`, values);
   } catch (error) {
-    if (typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505') {
+    if (isUniqueViolation(error)) {
       throw conflict('Registration number is already in use.');
     }
     throw error;
@@ -110,7 +154,7 @@ async function recordHistory(
 export async function getVerification(userId: string, email?: string) {
   const row = await ensureNutritionist(userId, email);
   const docs = await listDocs(row.id);
-  const status = String(row.verification_status ?? 'NOT_SUBMITTED').toUpperCase();
+  const status = mapVerificationStatus(row.verification_status);
   const mappedDocs = docs.map(mapNutritionistDocument);
   const missingDocuments = NUTRITIONIST_REQUIRED_DOCUMENTS.filter(
     (required) =>
@@ -130,7 +174,7 @@ export async function getVerification(userId: string, email?: string) {
     SUSPENDED: 100,
   };
   return {
-    status: status === 'INACTIVE' ? 'SUSPENDED' : status,
+    status: mapVerificationStatus(status),
     remarks: row.verification_remarks ?? '',
     documents: mappedDocs,
     requiredDocuments: NUTRITIONIST_REQUIRED_DOCUMENTS,
@@ -141,223 +185,273 @@ export async function getVerification(userId: string, email?: string) {
   };
 }
 
+function normalizeDocumentRecord(doc: unknown): Record<string, any> | null {
+  if (typeof doc === 'string') {
+    const value = doc.trim();
+    if (!value) return null;
+    return { name: value, label: value, type: 'Document', fileName: value, fileUrl: null };
+  }
+  if (!doc || typeof doc !== 'object') return null;
+  const source = doc as Record<string, any>;
+  const name = String(source.name ?? source.label ?? source.fileName ?? source.file_name ?? 'Document').trim() || 'Document';
+  return {
+    name,
+    label: String(source.label ?? name).trim() || name,
+    type: String(source.type ?? source.fileType ?? source.mimeType ?? 'Document').trim() || 'Document',
+    fileName: String(source.fileName ?? source.file_name ?? name).trim() || name,
+    fileUrl: source.fileUrl ?? source.file_url ?? null,
+  };
+}
+
+async function insertDocument(
+  client: { query: (text: string, params?: unknown[]) => Promise<any> },
+  nutritionistId: string,
+  doc: Record<string, any>,
+  returning = false,
+) {
+  const result = await client.query(
+    `INSERT INTO nutritionist_documents (nutritionist_id, label, name, type, file_name, file_url, status)
+     VALUES ($1,$2,$3,$4,$5,$6,'Submitted')${returning ? ' RETURNING *' : ''}`,
+    [nutritionistId, doc.label, doc.name, doc.type, doc.fileName, doc.fileUrl],
+  );
+  return returning ? result.rows[0] : undefined;
+}
+
 export async function submitVerification(userId: string, body: Record<string, any>, email?: string) {
   const row = await ensureNutritionist(userId, email);
-  const current = String(row.verification_status ?? 'NOT_SUBMITTED').toUpperCase();
-  if (current === 'APPROVED') throw conflict('Verification is already approved.');
-  if (current === 'PENDING' || current === 'UNDER_REVIEW') throw conflict('Verification is already under review.');
-  if (current === 'SUSPENDED' || current === 'INACTIVE') throw forbidden('Suspended profiles cannot resubmit verification.');
-  const docs: any[] = Array.isArray(body?.documents) ? body.documents : [];
+  const docs: unknown[] = Array.isArray(body?.documents) ? body.documents : [];
   const profilePatch: Record<string, any> = {};
-  for (const key of ['fullName', 'mobile', 'specialization', 'qualifications', 'certifications', 'registrationNumber', 'experienceYears', 'clinic', 'city', 'state', 'languages', 'bio', 'availability']) {
+  for (const key of [
+    'fullName',
+    'mobile',
+    'specialization',
+    'qualifications',
+    'certifications',
+    'registrationNumber',
+    'experienceYears',
+    'clinic',
+    'city',
+    'state',
+    'languages',
+    'bio',
+    'availability',
+    'notificationPreferences',
+    'avatar',
+    'avatarUrl',
+    'photoUrl',
+  ]) {
     if (body?.[key] !== undefined) profilePatch[key] = body[key];
   }
-  await db.transaction(async (client) => {
-    if (Object.keys(profilePatch).length) {
-      const sets: string[] = [];
-      const values: unknown[] = [];
-      let index = 1;
-      for (const [key, column] of Object.entries(FIELD_MAP)) {
-        if (profilePatch[key] === undefined) continue;
-        sets.push(`${column} = $${index}`);
-        values.push(profilePatch[key]);
-        index += 1;
-      }
-      if (profilePatch.certifications !== undefined) {
-        sets.push(`certifications = $${index}`);
-        values.push(parseStringArray(profilePatch.certifications));
-        index += 1;
-      }
-      if (profilePatch.languages !== undefined) {
-        sets.push(`languages = $${index}`);
-        values.push(parseStringArray(profilePatch.languages));
-        index += 1;
-      }
+
+  try {
+    await db.transaction(async (client) => {
+      const lockedResult = await client.query(`SELECT * FROM nutritionist_profiles WHERE id = $1 FOR UPDATE`, [row.id]);
+      const lockedRow = lockedResult.rows[0];
+      if (!lockedRow) throw conflict('Nutritionist profile not found.');
+      const current = String(lockedRow.verification_status ?? 'NOT_SUBMITTED').toUpperCase();
+      if (current === 'APPROVED') throw conflict('Verification is already approved.');
+      if (current === 'PENDING' || current === 'UNDER_REVIEW') throw conflict('Verification is already under review.');
+      if (current === 'SUSPENDED' || current === 'INACTIVE') throw forbidden('Suspended profiles cannot resubmit verification.');
+
+      const { sets, values, nextIndex } = buildProfileUpdate(
+        profilePatch,
+        lockedRow.notification_preferences,
+      );
       if (sets.length) {
         values.push(row.id);
-        await client.query(`UPDATE nutritionist_profiles SET ${sets.join(', ')} WHERE id = $${index}`, values);
+        await client.query(`UPDATE nutritionist_profiles SET ${sets.join(', ')} WHERE id = $${nextIndex}`, values);
       }
-    }
-    await client.query(
-      `UPDATE nutritionist_profiles SET verification_status = 'PENDING', submitted_at = NOW(), reviewed_at = NULL, updated_at = NOW() WHERE id = $1`,
-      [row.id],
-    );
-    await recordHistory(client, row.id, current, 'PENDING', typeof body?.note === 'string' ? body.note : 'Verified profile submitted.');
-    for (const doc of docs) {
-      if (typeof doc === 'string') {
-        await client.query(
-          `INSERT INTO nutritionist_documents (nutritionist_id, label, name, type, file_name, status) VALUES ($1,$2,$2,'Document',$2,'Submitted')`,
-          [row.id, doc],
-        );
-      } else if (doc && typeof doc === 'object') {
-        const name = String(doc.name ?? doc.label ?? 'Document');
-        await client.query(
-          `INSERT INTO nutritionist_documents (nutritionist_id, label, name, type, file_name, file_url, status)
-           VALUES ($1,$2,$3,$4,$5,$6,'Submitted')`,
-          [
-            row.id,
-            String(doc.label ?? name),
-            name,
-            String(doc.type ?? 'Document'),
-            String(doc.fileName ?? doc.file_name ?? name),
-            doc.fileUrl ?? doc.file_url ?? null,
-          ],
-        );
+
+      const note = typeof body?.note === 'string' ? body.note.trim() : '';
+      const resubmission = current === 'ADDITIONAL_DOCUMENTS' || current === 'REJECTED';
+      const existingRemarks = String(lockedRow.verification_remarks ?? '').trim();
+      const remarks = resubmission && note
+        ? [existingRemarks, note].filter(Boolean).join('\n')
+        : lockedRow.verification_remarks ?? null;
+      await client.query(
+        `UPDATE nutritionist_profiles
+            SET verification_status = 'PENDING', submitted_at = NOW(), reviewed_at = NULL,
+                reviewed_by = NULL, approved_at = NULL, verification_remarks = $2, updated_at = NOW()
+          WHERE id = $1`,
+        [row.id, remarks],
+      );
+      await recordHistory(
+        client,
+        row.id,
+        current,
+        'PENDING',
+        note || (resubmission ? 'Verification resubmitted.' : 'Verified profile submitted.'),
+      );
+
+      for (const rawDoc of docs) {
+        const doc = normalizeDocumentRecord(rawDoc);
+        if (doc) await insertDocument(client, row.id, doc);
       }
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw conflict('Registration number is already in use.');
     }
-  });
+    throw error;
+  }
+
   await auditEvent(userId, 'NUTRITIONIST', 'NUTRITIONIST_VERIFICATION_SUBMITTED', 'nutritionist_profile', row.id, 'Nutritionist submitted verification.');
   return getVerification(userId, email);
 }
 
 export async function addDocument(userId: string, doc: Record<string, any>, email?: string) {
   const row = await ensureNutritionist(userId, email);
-  const name = String(doc.name ?? doc.label ?? doc.fileName ?? 'Document').trim();
-  if (!name) throw badRequest('Document name is required.');
-  const saved = await db.transaction(async (client) => {
-    const inserted = await client.query(
-      `INSERT INTO nutritionist_documents (nutritionist_id, label, name, type, file_name, file_url, status)
-       VALUES ($1,$2,$3,$4,$5,$6,'Submitted') RETURNING *`,
-      [
+  const stored = doc.file
+    ? await storePrivateDocument(doc.file as Parameters<typeof storePrivateDocument>[0])
+    : null;
+  const explicitName = String(doc.name ?? doc.label ?? '').trim();
+  const providedFileName = String(doc.fileName ?? doc.file_name ?? '').trim();
+  const fileUrl = stored ? stored.reference : doc.fileUrl ?? doc.file_url ?? null;
+  if (!stored && !fileUrl && !providedFileName && !explicitName) {
+    throw badRequest('A document file, file URL, or document name is required.');
+  }
+  const name = String(explicitName || stored?.fileName || providedFileName || 'Document').trim();
+
+  let saved: Record<string, any>;
+  try {
+    saved = await db.transaction(async (client) => {
+      const inserted = await insertDocument(
+        client,
         row.id,
-        String(doc.label ?? name),
-        name,
-        String(doc.type ?? 'Document'),
-        String(doc.fileName ?? doc.file_name ?? name),
-        doc.fileUrl ?? doc.file_url ?? null,
-      ],
-    );
-    const current = String(row.verification_status ?? 'NOT_SUBMITTED').toUpperCase();
-    if (['NOT_SUBMITTED', 'ADDITIONAL_DOCUMENTS', 'REJECTED'].includes(current)) {
-      await client.query(
-        `UPDATE nutritionist_profiles SET verification_status = 'PENDING', submitted_at = NOW(), reviewed_at = NULL, updated_at = NOW() WHERE id = $1`,
-        [row.id],
+        {
+          label: String(doc.label ?? name).trim() || name,
+          name,
+          type: String(doc.type ?? 'Document').trim() || 'Document',
+          fileName: String(doc.fileName ?? stored?.fileName ?? name).trim() || name,
+          fileUrl,
+        },
+        true,
       );
-      await recordHistory(client, row.id, current, 'PENDING', `Document uploaded: ${name}`);
-    }
-    return inserted.rows[0];
-  });
+      const current = String(row.verification_status ?? 'NOT_SUBMITTED').toUpperCase();
+      if (['NOT_SUBMITTED', 'ADDITIONAL_DOCUMENTS', 'REJECTED'].includes(current)) {
+        await client.query(
+          `UPDATE nutritionist_profiles
+              SET verification_status = 'PENDING', submitted_at = NOW(), reviewed_at = NULL,
+                  reviewed_by = NULL, approved_at = NULL, updated_at = NOW()
+            WHERE id = $1`,
+          [row.id],
+        );
+        await recordHistory(client, row.id, current, 'PENDING', `Document uploaded: ${name}`);
+      }
+      return inserted;
+    });
+  } catch (error) {
+    if (stored) await removeStoredDocument(stored.storedName);
+    throw error;
+  }
   await auditEvent(userId, 'NUTRITIONIST', 'NUTRITIONIST_DOCUMENT_UPLOADED', 'nutritionist_document', saved.id, 'Nutritionist uploaded verification document.');
   return mapNutritionistDocument(saved);
+}
+
+const NOTIFICATION_PREFERENCE_KEYS = [
+  'newAssignments',
+  'consultations',
+  'planReviews',
+  'progressUpdates',
+  'announcements',
+] as const;
+
+type SettingsNotificationPreferences = Record<(typeof NOTIFICATION_PREFERENCE_KEYS)[number], boolean>;
+
+function serializeAvailability(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return '';
+  return JSON.stringify(value);
+}
+
+function validateAvailabilityText(value: string): void {
+  const clockTokens = value.match(/\b\d{1,2}:\d{2}\b/g) ?? [];
+  for (const token of clockTokens) {
+    const [hours, minutes] = token.split(':').map(Number);
+    if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 23 || minutes > 59) {
+      throw badRequest('availability contains an invalid time.');
+    }
+  }
+}
+
+function parseSettingsInput(body: unknown): {
+  notificationPreferences?: Partial<SettingsNotificationPreferences>;
+  availability?: string;
+} {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw badRequest('Settings payload must be an object.');
+  }
+  const source = body as Record<string, unknown>;
+  const parsed: {
+    notificationPreferences?: Partial<SettingsNotificationPreferences>;
+    availability?: string;
+  } = {};
+
+  if (source.notificationPreferences !== undefined) {
+    const rawPreferences = source.notificationPreferences;
+    if (!rawPreferences || typeof rawPreferences !== 'object' || Array.isArray(rawPreferences)) {
+      throw badRequest('notificationPreferences must be an object.');
+    }
+    const prefs: Partial<SettingsNotificationPreferences> = {};
+    for (const key of NOTIFICATION_PREFERENCE_KEYS) {
+      const value = (rawPreferences as Record<string, unknown>)[key];
+      if (value === undefined) continue;
+      if (typeof value !== 'boolean') {
+        throw badRequest(`notificationPreferences.${key} must be a boolean.`);
+      }
+      prefs[key] = value;
+    }
+    parsed.notificationPreferences = prefs;
+  }
+
+  if (source.availability !== undefined) {
+    if (typeof source.availability !== 'string') {
+      throw badRequest('availability must be a string.');
+    }
+    const availability = source.availability.trim();
+    if (availability.length > 2000) throw badRequest('availability is too long.');
+    validateAvailabilityText(availability);
+    parsed.availability = availability;
+  }
+
+  return parsed;
 }
 
 export async function getSettings(userId: string, email?: string) {
   const row = await ensureNutritionist(userId, email);
   return {
     notificationPreferences: normalizeNotificationPreferences(row.notification_preferences),
-    availability: row.availability ?? '',
+    availability: serializeAvailability(row.availability),
   };
 }
 
 export async function updateSettings(userId: string, body: Record<string, any>, email?: string) {
   const row = await ensureNutritionist(userId, email);
-  const current = normalizeNotificationPreferences(row.notification_preferences);
-  const incoming = body?.notificationPreferences && typeof body.notificationPreferences === 'object' ? body.notificationPreferences : {};
-  const merged = {
-    newAssignments: incoming.newAssignments !== undefined ? Boolean(incoming.newAssignments) : current.newAssignments,
-    consultations: incoming.consultations !== undefined ? Boolean(incoming.consultations) : current.consultations,
-    planReviews: incoming.planReviews !== undefined ? Boolean(incoming.planReviews) : current.planReviews,
-    progressUpdates: incoming.progressUpdates !== undefined ? Boolean(incoming.progressUpdates) : current.progressUpdates,
-    announcements: incoming.announcements !== undefined ? Boolean(incoming.announcements) : current.announcements,
-  };
-  const availability = body?.availability !== undefined ? String(body.availability) : row.availability ?? '';
-  if (availability.length > 2000) throw badRequest('availability is too long.');
-  await db.query(
-    `UPDATE nutritionist_profiles SET notification_preferences = $2::jsonb, availability = $3, updated_at = NOW() WHERE id = $1`,
-    [row.id, JSON.stringify(merged), availability],
-  );
+  const input = parseSettingsInput(body);
+  const result = await db.transaction(async (client) => {
+    const lockedResult = await client.query(`SELECT * FROM nutritionist_profiles WHERE id = $1 FOR UPDATE`, [row.id]);
+    const lockedRow = lockedResult.rows[0];
+    if (!lockedRow) throw notFound('Nutritionist profile not found.');
+
+    const current = normalizeNotificationPreferences(lockedRow.notification_preferences);
+    const merged: SettingsNotificationPreferences = { ...current };
+    if (input.notificationPreferences) {
+      for (const key of NOTIFICATION_PREFERENCE_KEYS) {
+        const value = input.notificationPreferences[key];
+        if (value !== undefined) merged[key] = value;
+      }
+    }
+    const availability =
+      input.availability !== undefined ? input.availability : serializeAvailability(lockedRow.availability);
+
+    await client.query(
+      `UPDATE nutritionist_profiles SET notification_preferences = $2::jsonb, availability = to_jsonb($3::text), updated_at = NOW() WHERE id = $1`,
+      [row.id, JSON.stringify(merged), availability],
+    );
+    return { notificationPreferences: merged, availability };
+  });
   await auditEvent(userId, 'NUTRITIONIST', 'NUTRITIONIST_SETTINGS_UPDATED', 'nutritionist_profile', row.id, 'Nutritionist updated settings.');
-  return { notificationPreferences: merged, availability };
-}
-
-const NOTIFICATION_TYPES = new Set(['Assignment', 'Consultation', 'Plan Review', 'Progress', 'Announcement', 'Verification']);
-let modernNotificationSchema: boolean | null = null;
-
-async function hasModernNotificationSchema(): Promise<boolean> {
-  if (modernNotificationSchema !== null) return modernNotificationSchema;
-  const row = await db.one(
-    `SELECT 1 AS present FROM information_schema.columns WHERE table_name = 'notifications' AND column_name = 'recipient_type' LIMIT 1`,
-  );
-  modernNotificationSchema = Boolean(row);
-  return modernNotificationSchema;
-}
-
-function mapNotificationType(row: Record<string, any>): string {
-  const raw = String(row.type ?? row.category ?? '').toLowerCase();
-  if (raw.includes('assign')) return 'Assignment';
-  if (raw.includes('consult')) return 'Consultation';
-  if (raw.includes('plan') || raw.includes('review') || raw.includes('diet') || raw.includes('recipe')) return 'Plan Review';
-  if (raw.includes('progress') || raw.includes('risk') || raw.includes('alert')) return 'Progress';
-  if (raw.includes('verif') || raw.includes('document')) return 'Verification';
-  if (raw.includes('announce')) return 'Announcement';
-  return 'Announcement';
-}
-
-export async function listNotifications(userId: string, email?: string) {
-  const row = await resolveNutritionistRow(userId, email);
-  const recipientId = row.user_id ? String(row.user_id) : String(row.id);
-  try {
-    if (await hasModernNotificationSchema()) {
-      const rows = await db.many(
-        `SELECT * FROM notifications WHERE recipient_type = 'NUTRITIONIST' AND recipient_id::text = $1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100`,
-        [recipientId],
-      );
-      return rows.map((item) => ({
-        id: item.id,
-        type: mapNotificationType(item),
-        title: item.title,
-        message: item.message,
-        createdAt: isoString(item.created_at),
-        read: Boolean(item.is_read),
-      }));
-    }
-    const rows = await db.many(`SELECT * FROM notifications WHERE user_id::text = $1 ORDER BY created_at DESC LIMIT 100`, [recipientId]);
-    return rows.map((item) => ({
-      id: item.id,
-      type: mapNotificationType(item),
-      title: item.title,
-      message: item.message,
-      createdAt: isoString(item.created_at),
-      read: Boolean(item.is_read),
-    }));
-  } catch {
-    return [];
-  }
-}
-
-export async function markNotificationRead(userId: string, id: string, email?: string) {
-  const row = await resolveNutritionistRow(userId, email);
-  assertUuid(id, 'notification id');
-  const recipientId = row.user_id ? String(row.user_id) : String(row.id);
-  try {
-    if (await hasModernNotificationSchema()) {
-      await db.query(
-        `UPDATE notifications SET is_read = TRUE, read_at = NOW() WHERE id = $1 AND recipient_type = 'NUTRITIONIST' AND recipient_id::text = $2`,
-        [id, recipientId],
-      );
-    } else {
-      await db.query(`UPDATE notifications SET is_read = TRUE WHERE id = $1 AND user_id::text = $2`, [id, recipientId]);
-    }
-  } catch {
-    // notification schema may not exist yet
-  }
-}
-
-export async function markAllNotificationsRead(userId: string, email?: string) {
-  const row = await resolveNutritionistRow(userId, email);
-  const recipientId = row.user_id ? String(row.user_id) : String(row.id);
-  try {
-    if (await hasModernNotificationSchema()) {
-      await db.query(
-        `UPDATE notifications SET is_read = TRUE, read_at = NOW() WHERE recipient_type = 'NUTRITIONIST' AND recipient_id::text = $1 AND is_read = FALSE`,
-        [recipientId],
-      );
-    } else {
-      await db.query(`UPDATE notifications SET is_read = TRUE WHERE user_id::text = $1 AND is_read = FALSE`, [recipientId]);
-    }
-  } catch {
-    // notification schema may not exist yet
-  }
+  return result;
 }
 
 export { toNumber };
