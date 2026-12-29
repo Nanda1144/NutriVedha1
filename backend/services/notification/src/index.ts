@@ -1,6 +1,6 @@
 import { logger, registerGracefulShutdown } from '@nutrivedha/shared';
 import { config } from './config/env.js';
-import { createApp } from './app.js';
+import { createApp, dispatchDueCampaigns } from './app.js';
 
 process.env.SERVICE_NAME = process.env.SERVICE_NAME || config.serviceName;
 
@@ -18,5 +18,9 @@ server.on('error', (error: Error) => {
 });
 
 registerGracefulShutdown(server, config.serviceName);
+
+setInterval(() => {
+  dispatchDueCampaigns().catch((error: Error) => logger.error('scheduled dispatch failed', { error: error.message }));
+}, 30_000).unref();
 
 export default app;

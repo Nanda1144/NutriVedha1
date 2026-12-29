@@ -22,6 +22,7 @@ import {
   sendRaw,
 } from '@nutrivedha/shared';
 import { config } from './config/env.js';
+import { createDashboardRouter } from './dashboard.js';
 
 const auditSchema = z.object({
   actorId: z.string().trim().min(1),
@@ -180,6 +181,7 @@ export function createInternalRouter(): express.Router {
 export function createAdminRouter(): express.Router {
   const router = express.Router();
   router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'));
+  router.use(createDashboardRouter());
 
   router.get(
     '/audit-logs',
