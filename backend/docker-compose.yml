@@ -14,6 +14,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../database/schema/initial_schema.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - ../database/migrations/001_identity_and_user.sql:/docker-entrypoint-initdb.d/02_migration_001.sql:ro
       - ../database/migrations/002_clinical_and_nutrition.sql:/docker-entrypoint-initdb.d/02_migration_002.sql:ro
       - ../database/migrations/004_platform_ops.sql:/docker-entrypoint-initdb.d/03_migration_004.sql:ro
       - ../database/migrations/005_ai_requests_conversation.sql:/docker-entrypoint-initdb.d/04_migration_005.sql:ro
