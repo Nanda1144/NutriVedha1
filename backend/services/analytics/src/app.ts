@@ -14,6 +14,7 @@ import {
   parsePagination,
   requestIdMiddleware,
   requestLoggerMiddleware,
+  requireActiveSession,
   requireAuth,
   requireInternal,
   requireRole,
@@ -24,6 +25,7 @@ import {
 import { config } from './config/env.js';
 import { createDashboardRouter } from './dashboard.js';
 import { createMonitoringRouter } from './monitoring.js';
+import { createSettingsRouter } from './settings.js';
 
 const auditSchema = z.object({
   actorId: z.string().trim().min(1),
@@ -181,9 +183,10 @@ export function createInternalRouter(): express.Router {
 
 export function createAdminRouter(): express.Router {
   const router = express.Router();
-  router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'));
+  router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'), requireActiveSession);
   router.use(createDashboardRouter());
   router.use(createMonitoringRouter());
+  router.use(createSettingsRouter());
 
   router.get(
     '/audit-logs',

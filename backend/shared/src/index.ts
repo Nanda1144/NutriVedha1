@@ -9,3 +9,4 @@ export * from './auth.js';
 export * from './validation.js';
 export * from './internalClient.js';
 export * from './shutdown.js';
+export * from './adminSession.js';
