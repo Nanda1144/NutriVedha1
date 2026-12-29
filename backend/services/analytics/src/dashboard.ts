@@ -1,6 +1,7 @@
 // AA8-AA11: dashboard metrics, trends, analytics summary and CSV export.
 import { Router } from 'express';
 import { asyncHandler, audit, badRequest, db, getAuth, sendRaw } from '@nutrivedha/shared';
+import { healthSummary } from './monitoring.js';
 
 const TZ = 'Asia/Kolkata';
 // Payment and order states counted as successful. Confirm these with the Orders owner (Member 3).
@@ -109,11 +110,13 @@ export async function dashboardMetrics() {
     userGrowthPct: growth,
     monthlyGrowth: growth,
     revenueGrowthPct: changePct(current.revenue, previous.revenue),
-    // Filled by service monitoring (MO1), which is not built yet.
-    systemHealthScore: 0,
-    activeServicesCount: 0,
-    totalServicesCount: 0,
-    notAvailable: ['systemHealthScore', 'activeServicesCount', 'totalServicesCount'],
+    ...((await healthSummary()) ?? {
+      // No recent health checks yet.
+      systemHealthScore: 0,
+      activeServicesCount: 0,
+      totalServicesCount: 0,
+      notAvailable: ['systemHealthScore', 'activeServicesCount', 'totalServicesCount'],
+    }),
   };
 }
 

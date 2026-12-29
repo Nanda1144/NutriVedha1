@@ -1,6 +1,7 @@
 import { logger, registerGracefulShutdown } from '@nutrivedha/shared';
 import { config } from './config/env.js';
 import { createApp } from './app.js';
+import { startPolling } from './monitoring.js';
 
 process.env.SERVICE_NAME = process.env.SERVICE_NAME || config.serviceName;
 
@@ -18,5 +19,7 @@ server.on('error', (error: Error) => {
 });
 
 registerGracefulShutdown(server, config.serviceName);
+
+startPolling();
 
 export default app;

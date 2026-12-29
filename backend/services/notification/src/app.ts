@@ -13,6 +13,7 @@ import {
   getAuth,
   notFound,
   parsePagination,
+  requireActiveSession,
   requireAuth,
   requireInternal,
   requireRole,
@@ -702,7 +703,7 @@ export function createProviderRouter(recipientType: NotificationRecipientType, r
 
 export function createAdminRouter(): express.Router {
   const router = express.Router();
-  router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'));
+  router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'), requireActiveSession);
 
   router.get(
     '/notifications',
