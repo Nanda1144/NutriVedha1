@@ -23,6 +23,7 @@ import {
 } from '@nutrivedha/shared';
 import { config } from './config/env.js';
 import { createDashboardRouter } from './dashboard.js';
+import { createMonitoringRouter } from './monitoring.js';
 
 const auditSchema = z.object({
   actorId: z.string().trim().min(1),
@@ -182,6 +183,7 @@ export function createAdminRouter(): express.Router {
   const router = express.Router();
   router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'));
   router.use(createDashboardRouter());
+  router.use(createMonitoringRouter());
 
   router.get(
     '/audit-logs',

@@ -337,3 +337,19 @@ ON CONFLICT (id) DO NOTHING;
 -- DROP FUNCTION IF EXISTS prevent_audit_log_mutation();
 -- ALTER TABLE notifications DROP COLUMN IF EXISTS metadata, ...;
 -- DROP TABLE IF EXISTS notification_campaigns, notification_preferences, banners, faqs, announcements, maintenance_settings;
+
+-- -----------------------------------------------------------------------------
+-- Service monitoring history (MO1, MO3). Safe to run again.
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS service_health_checks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    service_id VARCHAR(50) NOT NULL,
+    status VARCHAR(10) NOT NULL CHECK (status IN ('HEALTHY','DEGRADED','DOWN')),
+    response_time_ms INTEGER NOT NULL CHECK (response_time_ms >= 0),
+    version VARCHAR(30),
+    uptime_seconds BIGINT,
+    database_status VARCHAR(10),
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_service_health_checks_history
+  ON service_health_checks(service_id, checked_at DESC);
