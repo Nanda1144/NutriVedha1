@@ -3,7 +3,7 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import {
-  asyncHandler, audit, badRequest, db, forbidden, getAuth, notFound, requireAuth, sendCreated, sendNoContent,
+  asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, notFound, requireAuth, sendCreated, sendNoContent,
   sendOk, unauthorized,
 } from '@nutrivedha/shared';
 
@@ -18,15 +18,20 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const list = z.array(text(100)).max(50);
 const DOSHAS = ['Vata', 'Pitta', 'Kapha', 'Vata-Pitta', 'Pitta-Kapha', 'Vata-Kapha', 'Tridoshic'] as const;
 
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] as const;
+
 const profileSchema = z.object({
   fullName: text(150),
+  // Same normalisation as registration, so login still matches.
+  email: z.string().trim().toLowerCase().pipe(z.email().max(255)),
+  phone: z.string().transform((v) => v.replace(/[\s()-]/g, '')).pipe(z.string().regex(/^\+?\d{10,15}$/, 'Invalid phone number')),
   gender: z.enum(['male', 'female', 'other', 'prefer-not-to-say']),
   dateOfBirth: z.iso.date(),
-  heightCm: z.number().min(30).max(280),
-  weightKg: z.number().min(2).max(500),
+  heightCm: z.number().min(50).max(250),
+  weightKg: z.number().min(20).max(400),
   primaryDosha: z.enum(DOSHAS),
   secondaryDosha: z.enum(DOSHAS),
-  bloodGroup: z.string().max(10),
+  bloodGroup: z.enum(BLOOD_GROUPS),
   avatarUrl: z.url({ protocol: /^https?$/ }).max(2000),
   emergencyContact: z.object({ name: text(150), relationship: text(60), phone: text(20) }),
 }).partial();
@@ -48,18 +53,32 @@ const preferencesSchema = z.object({
 }).partial();
 
 const settingsSchema = z.object({
-  language: z.string().max(10),
-  theme: z.enum(['light', 'dark', 'system']),
-  units: z.enum(['metric', 'imperial']),
-  shareDataWithProviders: z.boolean(),
-  marketingEmails: z.boolean(),
+  emailAlerts: z.boolean(),
+  pushAlerts: z.boolean(),
+  twoFactor: z.boolean(), // a preference only, not MFA enrolment
+  shareWithDoctors: z.boolean(),
+  researchConsent: z.boolean(),
+  allowAnalytics: z.boolean(),
 }).partial().strict();
 
-const savedSchema = z.object({
-  itemType: z.enum(['PRODUCT', 'DOCTOR', 'RECIPE', 'ARTICLE', 'ROUTINE']),
-  itemId: text(100),
-  title: z.string().trim().max(255).default(''),
-});
+/** Sharing and consent stay off until the person turns them on. */
+const SETTING_DEFAULTS = {
+  emailAlerts: true, pushAlerts: true, twoFactor: false,
+  shareWithDoctors: false, researchConsent: false, allowAnalytics: false,
+};
+const RECORDED_SETTINGS = ['twoFactor', 'shareWithDoctors', 'researchConsent', 'allowAnalytics'] as const;
+
+const itemType = z.enum(['RECIPE', 'DIET_PLAN', 'REPORT', 'PRODUCT']);
+const savedSchema = z.object({ itemType, itemId: z.guid(), title: z.string().trim().max(255).default('') });
+
+// Read-only existence checks. Diet plans and reports must belong to the person saving them.
+const ITEM_EXISTS: Record<z.infer<typeof itemType>, string> = {
+  RECIPE: `SELECT 1 FROM recipes WHERE id = $1 AND $2::uuid IS NOT NULL`,
+  PRODUCT: `SELECT 1 FROM products WHERE id = $1 AND is_active AND $2::uuid IS NOT NULL`,
+  REPORT: `SELECT 1 FROM medical_reports WHERE id = $1 AND user_id = $2`,
+  DIET_PLAN: `SELECT 1 FROM diet_plans WHERE id = $1 AND user_id = $2
+              UNION ALL SELECT 1 FROM nutritionist_diet_plans WHERE id = $1 AND patient_id = $2`,
+};
 
 /** Updates only the columns that were sent. Column names come from this file, never from the client. */
 function assignments(input: Record<string, unknown>, columns: Record<string, string>) {
@@ -67,9 +86,12 @@ function assignments(input: Record<string, unknown>, columns: Record<string, str
   return { names: keys.map((key) => columns[key]), values: keys.map((key) => input[key]) };
 }
 
-async function upsert(table: 'user_profiles' | 'user_preferences', userId: string, names: string[], values: unknown[]) {
+async function upsert(
+  table: 'user_profiles' | 'user_preferences', userId: string, names: string[], values: unknown[],
+  client: { query(sql: string, params?: unknown[]): Promise<unknown> } = db,
+) {
   const sets = [...names.map((n) => `${n} = EXCLUDED.${n}`), 'updated_at = NOW()'];
-  await db.query(
+  await client.query(
     `INSERT INTO ${table} (user_id${names.map((n) => `, ${n}`).join('')})
      VALUES ($1${names.map((_, i) => `, $${i + 2}`).join('')})
      ON CONFLICT (user_id) DO UPDATE SET ${sets.join(', ')}`,
@@ -81,13 +103,13 @@ const optional = <T>(value: T | null) => value ?? undefined;
 
 async function profile(userId: string) {
   const r: any = await db.one(
-    `SELECT u.id AS user_id, u.full_name, u.updated_at AS user_updated, p.*,
+    `SELECT u.id AS user_id, u.full_name, u.email, u.phone, u.updated_at AS user_updated, p.*,
             to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob
        FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id WHERE u.id = $1`,
     [userId],
   );
   return {
-    id: r.id ?? r.user_id, userId: r.user_id, fullName: r.full_name,
+    id: r.id ?? r.user_id, userId: r.user_id, fullName: r.full_name, email: r.email, phone: optional(r.phone),
     gender: optional(r.gender), dateOfBirth: optional(r.dob),
     heightCm: r.height_cm == null ? undefined : Number(r.height_cm),
     weightKg: r.weight_kg == null ? undefined : Number(r.weight_kg),
@@ -144,11 +166,10 @@ async function preferences(userId: string) {
      FROM user_preferences WHERE user_id = $1`, [userId]);
 }
 
-const SETTING_DEFAULTS = { language: 'en', theme: 'system', units: 'metric', shareDataWithProviders: false, marketingEmails: false };
-
-async function settings(userId: string) {
+async function settings(userId: string): Promise<typeof SETTING_DEFAULTS> {
   const row: any = await db.one(`SELECT settings FROM user_settings WHERE user_id = $1`, [userId]);
-  return { ...SETTING_DEFAULTS, ...(row?.settings ?? {}) };
+  const keys = Object.keys(SETTING_DEFAULTS) as (keyof typeof SETTING_DEFAULTS)[];
+  return Object.fromEntries(keys.map((k) => [k, row?.settings?.[k] ?? SETTING_DEFAULTS[k]])) as typeof SETTING_DEFAULTS;
 }
 
 const saved = (userId: string) => db.many(
@@ -211,8 +232,25 @@ export function createAccountRouter(): Router {
       primaryDosha: 'primary_dosha', secondaryDosha: 'secondary_dosha', bloodGroup: 'blood_group',
       avatarUrl: 'avatar_url', emergencyContact: 'emergency_contact',
     });
-    if (body.fullName) await db.query(`UPDATE users SET full_name = $2, updated_at = NOW() WHERE id = $1`, [me(req), body.fullName]);
-    await upsert('user_profiles', me(req), names, values);
+    const userId = me(req);
+    await db.transaction(async (client) => {
+      const current = (await client.query(`SELECT email, phone FROM users WHERE id = $1 FOR UPDATE`, [userId])).rows[0];
+      const newEmail = body.email && body.email !== current.email.toLowerCase() ? body.email : null;
+      const newPhone = body.phone && body.phone !== current.phone ? body.phone : null;
+      if (newEmail || newPhone) {
+        const taken = await client.query(
+          `SELECT 1 FROM users WHERE id <> $1 AND (LOWER(email) = $2 OR phone = $3)`, [userId, newEmail, newPhone]);
+        if (taken.rows.length) throw conflict('That email or phone is already in use.');
+        // Codes and reset links sent to the old contact must stop working.
+        await client.query(`UPDATE otp_codes SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, [userId]);
+        await client.query(`UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, [userId]);
+      }
+      await client.query(
+        `UPDATE users SET full_name = COALESCE($2, full_name), email = COALESCE($3, email), phone = COALESCE($4, phone),
+           is_verified = is_verified AND NOT $5, updated_at = NOW() WHERE id = $1`,
+        [userId, body.fullName ?? null, newEmail, newPhone, Boolean(newEmail || newPhone)]);
+      await upsert('user_profiles', userId, names, values, client);
+    });
     sendOk(res, await profile(me(req)));
   }));
 
@@ -261,21 +299,30 @@ export function createAccountRouter(): Router {
       `INSERT INTO user_settings (user_id, settings) VALUES ($1, $2::jsonb)
        ON CONFLICT (user_id) DO UPDATE SET settings = user_settings.settings || EXCLUDED.settings, updated_at = NOW()`,
       [me(req), JSON.stringify(changes)]);
+    const changed = RECORDED_SETTINGS.filter((key) => changes[key] !== undefined);
+    if (changed.length) {
+      await audit({ actorId: me(req), actorRole: getAuth(req).role, action: 'USER_CONSENT_SETTINGS_CHANGE',
+        targetType: 'user', targetId: me(req), ip: req.ip,
+        description: changed.map((key) => `${key}=${changes[key]}`).join(', ') });
+    }
     sendOk(res, await settings(me(req)));
   }));
 
   router.get('/saved', guard, asyncHandler(async (req, res) => sendOk(res, await saved(me(req)))));
   router.post('/saved', guard, asyncHandler(async (req, res) => {
     const item = parse(savedSchema, req.body);
+    if (!(await db.one(ITEM_EXISTS[item.itemType], [item.itemId, me(req)]))) throw notFound('Item not found.');
     await db.query(
       `INSERT INTO user_saved_items (user_id, item_type, item_id, title) VALUES ($1, $2, $3, $4)
        ON CONFLICT DO NOTHING`, [me(req), item.itemType, item.itemId, item.title]);
     sendCreated(res, item);
   }));
   router.delete('/saved/:itemType/:itemId', guard, asyncHandler(async (req, res) => {
+    const key = parse(z.object({ itemType, itemId: z.guid() }),
+      { itemType: String(req.params.itemType).toUpperCase(), itemId: req.params.itemId });
     const gone = await db.one(
       `DELETE FROM user_saved_items WHERE user_id = $1 AND item_type = $2 AND item_id = $3 RETURNING item_id`,
-      [me(req), String(req.params.itemType).toUpperCase(), String(req.params.itemId)]);
+      [me(req), key.itemType, key.itemId]);
     if (!gone) throw notFound('Saved item not found.');
     sendNoContent(res);
   }));

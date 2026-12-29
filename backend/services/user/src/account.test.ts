@@ -46,7 +46,18 @@ test('U2, U4, U5: partial updates keep other values', async () => {
   await call('PUT', '/preferences', 0, { allergies: ['nuts'] });
   const prefs = await call('PUT', '/preferences', 0, { healthGoals: ['sleep'] });
   assert.deepEqual([prefs.body.data.allergies, prefs.body.data.healthGoals], [['nuts'], ['sleep']]);
-  assert.equal((await call('PUT', '/settings', 0, { theme: 'dark' })).body.data.language, 'en');
+  const flags = await call('PUT', '/settings', 0, { twoFactor: true, researchConsent: true });
+  assert.deepEqual(flags.body.data, { emailAlerts: true, pushAlerts: true, twoFactor: true,
+    shareWithDoctors: false, researchConsent: true, allowAnalytics: false });
+  for (const bad of [{ heightCm: 49 }, { weightKg: 401 }, { bloodGroup: 'Z+' }]) {
+    assert.equal((await call('PUT', '/profile', 0, bad)).status, 400);
+  }
+  const mail = `${randomUUID()}@acct.test`;
+  const moved = await call('PUT', '/profile', 0, { email: mail.toUpperCase(), phone: '+91 90000-12345' });
+  assert.deepEqual([moved.body.data.email, moved.body.data.phone], [mail, '+919000012345']);
+  // A duplicate is refused and nothing else in the same request is saved.
+  assert.equal((await call('PUT', '/profile', 1, { email: mail, heightCm: 160 })).status, 409);
+  assert.equal((await call('GET', '/profile', 1)).body.data.heightCm, undefined);
   assert.equal((await call('PUT', '/settings', 0, { isAdmin: true })).status, 400);
 });
 
@@ -63,16 +74,29 @@ test('U3: one default address, ownership', async () => {
 });
 
 test('U1, U6, U8, U9: dashboard, saved, export, search', async () => {
-  const item = { itemType: 'RECIPE', itemId: 'r1', title: 'Kitchari' };
+  const slug = randomUUID();
+  const category = await db.one<{ id: string }>(
+    `INSERT INTO product_categories (name, slug) VALUES ($1, $1) RETURNING id`, [slug]);
+  const report = await db.one<{ id: string }>(
+    `INSERT INTO products (title, description, price, unit, category_id)
+     VALUES ('Test herb', 'x', 1, 'g', $1) RETURNING id`, [category!.id]);
+  const item = { itemType: 'PRODUCT', itemId: report!.id, title: 'Test herb' };
   await call('POST', '/saved', 0, item);
   await call('POST', '/saved', 0, item);
   assert.equal((await call('GET', '/saved')).body.data.length, 1);
   assert.equal((await call('GET', '/saved', 1)).body.data.length, 0);
+  assert.equal((await call('POST', '/saved', 0, { ...item, itemType: 'DOCTOR' })).status, 400);
+  assert.equal((await call('POST', '/saved', 0, { ...item, itemId: 'r1' })).status, 400);
+  for (const type of ['RECIPE', 'REPORT', 'DIET_PLAN']) {
+    assert.equal((await call('POST', '/saved', 0, { itemType: type, itemId: randomUUID() })).status, 404, type);
+  }
   assert.equal((await call('GET', '/dashboard')).body.data.counts.savedItems, 1);
   assert.equal((await call('POST', '/export-data')).body.data.savedItems.length, 1);
   assert.equal((await call('GET', '/search?q=a%25')).status, 200);
   assert.equal((await call('GET', '/search?q=a')).status, 400);
-  assert.equal((await call('DELETE', '/saved/recipe/r1')).status, 200);
+  assert.equal((await call('DELETE', `/saved/product/${item.itemId}`)).status, 200);
+  await db.query(`DELETE FROM products WHERE id = $1`, [item.itemId]);
+  await db.query(`DELETE FROM product_categories WHERE id = $1`, [category!.id]);
 });
 
 test('U7: deletion request ends access', async () => {
