@@ -188,6 +188,7 @@ function isPublicRoute(method: string, rawPath: string): boolean {
     '/api/v1/auth/nutritionist/login',
     '/api/v1/auth/fitness-partner/login',
     '/api/v1/admin/auth/login',
+    '/api/v1/admin/auth/refresh',
   ];
   return publicAuthRoutes.includes(path);
 }
@@ -195,7 +196,7 @@ function isPublicRoute(method: string, rawPath: string): boolean {
 function requiredRolesFor(rawPath: string): string[] | null {
   const path = rawPath.toLowerCase();
   if (path === '/api/v1/admin' || path.startsWith('/api/v1/admin/')) {
-    if (path === '/api/v1/admin/auth/login') return null;
+    if (path === '/api/v1/admin/auth/login' || path === '/api/v1/admin/auth/refresh') return null;
     return ADMIN_ROLES;
   }
   if (path === '/api/v1/doctor' || path.startsWith('/api/v1/doctor/')) return DOCTOR_ROLES;
@@ -429,6 +430,7 @@ function createApp(): express.Express {
       '/api/v1/auth/nutritionist/login',
       '/api/v1/auth/fitness-partner/login',
       '/api/v1/admin/auth/login',
+      '/api/v1/admin/auth/refresh',
     ],
     authLimiter,
   );

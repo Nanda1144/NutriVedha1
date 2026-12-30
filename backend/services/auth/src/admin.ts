@@ -7,6 +7,7 @@ import {
   asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, notFound, requireActiveSession,
   requireAuth, requireRole, sendRaw, sha256, unauthorized,
 } from '@nutrivedha/shared';
+import { startAdminRefresh } from './adminRefresh.js';
 
 const SYSTEM_ROLES = ['USER', 'DOCTOR', 'NUTRITIONIST', 'TRAINER', 'FARMER', 'DELIVERYPARTNER', 'ADMIN'];
 const ADMIN_ROLES = ['SUPER_ADMIN', 'SYSTEM_OPERATOR', 'CONTENT_MANAGER', 'SUPPORT_AGENT', 'COMPLIANCE_OFFICER', 'ADMIN'];
@@ -96,9 +97,9 @@ export function createAdminRouter(): Router {
     if (!secret) throw new Error('JWT_SECRET is not set.');
     const jti = randomUUID();
     const role = isSuper(account.role) ? 'SUPER_ADMIN' : 'ADMIN';
-    await db.query(
+    const session: any = await db.one(
       `INSERT INTO refresh_tokens (admin_id, token_hash, expires_at, ip_address, user_agent)
-       VALUES ($1, $2, NOW() + $3::int * INTERVAL '1 minute', $4, $5)`,
+       VALUES ($1, $2, NOW() + $3::int * INTERVAL '1 minute', $4, $5) RETURNING id`,
       [account.id, sha256(jti), rules.session_timeout_minutes, req.ip ?? null, req.header('user-agent') ?? ''],
     );
     await db.query(
@@ -110,7 +111,7 @@ export function createAdminRouter(): Router {
       { expiresIn: rules.session_timeout_minutes * 60 });
     await audit({ actorId: account.id, actorRole: role, action: 'ADMIN_LOGIN', targetType: 'admin_account',
       targetId: account.id, description: 'Admin signed in.', ip: req.ip });
-    sendRaw(res, { token, admin });
+    sendRaw(res, { token, refreshToken: await startAdminRefresh(session.id), admin });
   }));
 
   router.post('/auth/accept-invite', asyncHandler(async (req, res) => {

@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { db, errorMiddleware, notFoundMiddleware, requestIdMiddleware, requestLoggerMiddleware } from '@nutrivedha/shared';
 import { config } from './config/env.js';
 import { createAdminRouter } from './admin.js';
+import { createAdminRefreshRouter } from './adminRefresh.js';
 import { createIdentityRouter, createInternalRouter } from './identity.js';
 
 export function createApp(): Express {
@@ -28,6 +29,8 @@ export function createApp(): Express {
     });
   });
 
+  // Before the admin router, which requires a still-valid access token.
+  app.use(['/admin', '/api/v1/admin'], createAdminRefreshRouter());
   const admin = createAdminRouter();
   app.use('/admin', admin);
   app.use('/api/v1/admin', admin);

@@ -8,7 +8,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
-    "test": "node --import tsx --test --test-concurrency=1 src/admin.test.ts src/identity.test.ts"
+    "test": "node --import tsx --test --test-concurrency=1 src/admin.test.ts src/identity.test.ts src/recovery.test.ts"
   },
   "dependencies": {
     "@nutrivedha/shared": "*",

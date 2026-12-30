@@ -60,6 +60,10 @@ test('a logged-out session is refused and a live one passes', async () => {
   assert.equal((await call('/api/v1/users/profile', as('live'))).status, 200);
 });
 
+test('admin refresh needs no access token', async () => {
+  assert.notEqual((await call('/api/v1/admin/auth/refresh', {}, 'POST')).status, 401);
+});
+
 test('password reset has the strict sign-in limit', async () => {
   let last;
   for (let i = 0; i < 11; i += 1) last = await call('/api/v1/auth/forgot-password', {}, 'POST');

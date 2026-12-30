@@ -7,6 +7,7 @@ import {
   asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, logger, notFound,
   requireAuth, requireInternal, sendCreated, sendOk, sha256, unauthorized,
 } from '@nutrivedha/shared';
+import { send } from './delivery.js';
 
 const ACCESS_SECONDS = 15 * 60;
 const BLOCKED_PROVIDER = ['SUSPENDED', 'INACTIVE', 'REJECTED'];
@@ -100,9 +101,17 @@ async function authenticate(who: string, pass: string): Promise<any> {
 const record = (req: Request, userId: string, role: string, action: string) =>
   audit({ actorId: userId, actorRole: role, action, targetType: 'user', targetId: userId, description: action, ip: req.ip });
 
-/** No email or SMS provider is configured yet. Codes are only echoed when explicitly enabled outside production. */
-function deliver(kind: 'otp' | 'reset', userId: string, code: string): Record<string, string> {
-  logger.warn('no delivery adapter configured', { kind, userId });
+/** Not awaited, so the response time does not reveal whether the account exists. */
+function deliver(kind: 'otp' | 'reset', user: any, code: string, channel: 'email' | 'sms'): Record<string, string> {
+  const resetPage = process.env.PASSWORD_RESET_URL;
+  void send({
+    channel,
+    to: channel === 'sms' ? user.phone : user.email,
+    template: kind === 'otp' ? 'otp' : 'password_reset',
+    code,
+    link: kind === 'reset' && resetPage ? `${resetPage}?token=${code}` : undefined,
+    expiresInMinutes: kind === 'otp' ? 10 : 30,
+  }, user.id);
   const expose = process.env.NODE_ENV !== 'production' && process.env.AUTH_EXPOSE_DEV_CODES === 'true';
   return expose ? { [kind === 'otp' ? 'devOtp' : 'devResetToken']: code } : {};
 }
@@ -190,7 +199,7 @@ export function createIdentityRouter(): Router {
         [user.id, sha256(`${user.id}:${code}`)]);
       return true;
     });
-    generic(res, made ? deliver('otp', user.id, code) : {});
+    generic(res, made ? deliver('otp', user, code, body.identifier.includes('@') ? 'email' : 'sms') : {});
   }));
 
   router.post('/otp/verify', asyncHandler(async (req, res) => {
@@ -282,7 +291,7 @@ export function createIdentityRouter(): Router {
     await db.query(`UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, [user.id]);
     await db.query(`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 minutes')`,
       [user.id, sha256(token)]);
-    generic(res, deliver('reset', user.id, token));
+    generic(res, deliver('reset', user, token, 'email'));
   }));
 
   router.post('/reset-password', asyncHandler(async (req, res) => {

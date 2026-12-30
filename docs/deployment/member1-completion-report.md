@@ -3,8 +3,8 @@
 ## Status
 | Area | State |
 |---|---|
-| Auth A1–A4, A6–A9, A14 | Implemented. OTP and reset codes are not delivered (no provider). |
-| Admin auth A5, A10–A13 | Implemented earlier. No admin refresh token. |
+| Auth A1–A4, A6–A9, A14 | Implemented. Codes are delivered only if a delivery webhook is configured. |
+| Admin auth A5, A10–A13 | Implemented, with refresh tokens (idle limit from policy, 12 hours at most). |
 | User U2–U5, U7, U8, U10–U12 | Implemented |
 | U1 dashboard | Partial: no diet plan, nutrition targets or fitness logs |
 | U6 export | Partial: no medical or AI history, no expiring link |
@@ -15,7 +15,7 @@
 - `backend/gateway/src/index.ts`
 - `backend/services/auth/src/`: `identity.ts` (users, providers, internal), `admin.ts`
 - `backend/services/user/src/`: `account.ts` (own account), `admin.ts`, `lifecycle.ts`
-- `database/migrations/`: `001`, `011`, `012`
+- `database/migrations/`: `001`, `011`, `012`, `013`
 
 ## Gateway routes (`/api/v1/...`)
 | Prefix | Service |
@@ -49,7 +49,7 @@ A route listed here does not mean the target service implements it. `/internal` 
 
 Sign-in responses: `{ success, data: { user, token, refreshToken }, meta }`.
 
-Admin (`/api/v1/admin`): `auth/login`, `auth/accept-invite`, `auth/me`, `auth/logout`, `auth/sessions`,
+Admin (`/api/v1/admin`): `auth/login`, `auth/refresh`, `auth/accept-invite`, `auth/me`, `auth/logout`, `auth/sessions`,
 `auth/change-password`, `administrators`, `roles`. These return the object without the envelope.
 
 ## User endpoints (`/api/v1/users`)
@@ -88,6 +88,8 @@ Admin (`/api/v1/admin/users`): list, detail, `:id/status`, delete, `:id/deletion
 | `INTERNAL_SERVICE_TOKEN` | same value everywhere; without it the gateway skips session checks |
 | `AUTH_SERVICE_URL`, `USER_SERVICE_URL`, other `*_SERVICE_URL` | gateway targets |
 | `GATEWAY_PORT`, `GATEWAY_RATE_LIMIT_{GLOBAL,AUTH,AI_SCAN,BROADCAST}` | gateway |
+| `AUTH_DELIVERY_WEBHOOK_URL`, `AUTH_DELIVERY_WEBHOOK_TOKEN` | receives `{channel, to, template, code, link, expiresInMinutes}`; https in production |
+| `PASSWORD_RESET_URL` | reset page; the token is added as `?token=` |
 | `AUTH_EXPOSE_DEV_CODES` | `true` returns OTP and reset codes, never in production |
 
 ## Run, seed and test (from `backend/`)
