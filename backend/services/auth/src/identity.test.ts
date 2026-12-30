@@ -54,6 +54,12 @@ test('A1: register, fixed role, duplicates and validation', async () => {
   }
 });
 
+test('malformed JSON is a bad request, not a server error', async () => {
+  const res = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as any).code, 'VALIDATION_FAILED');
+});
+
 test('A2 and A6: login by email or phone, me, lockout', async () => {
   const { who } = await register();
   for (const identifier of [who.email.toUpperCase(), who.phone]) {

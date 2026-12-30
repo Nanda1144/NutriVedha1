@@ -25,7 +25,7 @@ before(async () => {
   for (let i = 0; i < 2; i += 1) {
     const row = await db.one<{ id: string }>(
       `INSERT INTO users (email, password_hash, full_name, role_id)
-       SELECT $1, 'x', 'Account Test', id FROM roles WHERE name = 'User' RETURNING id`, [`${randomUUID()}@acct.test`]);
+       SELECT $1, crypt('Passw0rd-ok', gen_salt('bf', 12)), 'Account Test', id FROM roles WHERE name = 'User' RETURNING id`, [`${randomUUID()}@acct.test`]);
     people.push({ id: row!.id, token: jwt.sign({ sub: row!.id, role: 'USER' }, process.env.JWT_SECRET!) });
   }
   server = createApp().listen(0);
@@ -53,10 +53,16 @@ test('U2, U4, U5: partial updates keep other values', async () => {
     assert.equal((await call('PUT', '/profile', 0, bad)).status, 400);
   }
   const mail = `${randomUUID()}@acct.test`;
-  const moved = await call('PUT', '/profile', 0, { email: mail.toUpperCase(), phone: '+91 90000-12345' });
+  assert.equal((await call('PUT', '/profile', 0, { email: mail })).status, 400);
+  assert.equal((await call('PUT', '/profile', 0, { email: mail, currentPassword: 'wrong' })).status, 403);
+  const moved = await call('PUT', '/profile', 0,
+    { email: mail.toUpperCase(), phone: '+91 90000-12345', currentPassword: 'Passw0rd-ok' });
+  // Sending the same contact again needs no password.
+  assert.equal((await call('PUT', '/profile', 0, { email: mail })).status, 200);
   assert.deepEqual([moved.body.data.email, moved.body.data.phone], [mail, '+919000012345']);
   // A duplicate is refused and nothing else in the same request is saved.
-  assert.equal((await call('PUT', '/profile', 1, { email: mail, heightCm: 160 })).status, 409);
+  const clash = { email: mail, heightCm: 160, currentPassword: 'Passw0rd-ok' };
+  assert.equal((await call('PUT', '/profile', 1, clash)).status, 409);
   assert.equal((await call('GET', '/profile', 1)).body.data.heightCm, undefined);
   assert.equal((await call('PUT', '/settings', 0, { isAdmin: true })).status, 400);
 });

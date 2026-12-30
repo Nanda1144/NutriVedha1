@@ -72,6 +72,20 @@ export function errorMiddleware(err: unknown, req: Request, res: Response, _next
     return;
   }
 
+  // Errors raised while reading the request body are the caller's mistake.
+  const bodyError = (err as { type?: string })?.type;
+  if (bodyError === 'entity.parse.failed' || bodyError === 'entity.too.large') {
+    const status = bodyError === 'entity.too.large' ? 413 : 400;
+    const message = status === 413 ? 'Request body is too large.' : 'Request body is not valid JSON.';
+    res.status(status).json({
+      success: false,
+      error: { code: 'VALIDATION_FAILED', message },
+      message,
+      code: 'VALIDATION_FAILED',
+    });
+    return;
+  }
+
   // eslint-disable-next-line no-console
   console.error(JSON.stringify({
     level: 'error',

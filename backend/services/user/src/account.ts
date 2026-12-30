@@ -84,6 +84,26 @@ const ITEM_EXISTS: Record<z.infer<typeof itemType>, string> = {
 };
 
 /** Updates only the columns that were sent. Column names come from this file, never from the client. */
+/** Email and phone can reset a password, so changing either needs the current one. */
+async function confirmContactChange(userId: string, email?: string, phone?: string, password?: string) {
+  if (!email && !phone) return;
+  const user: any = await db.one(
+    `SELECT LOWER(email) AS email, regexp_replace(COALESCE(phone, ''), '[\\s()-]', '', 'g') AS phone,
+            password_hash, locked_until > NOW() AS locked FROM users WHERE id = $1`, [userId]);
+  if ((!email || email === user.email) && (!phone || phone === user.phone)) return;
+  if (!password) throw badRequest('Enter your current password to change your email or phone.');
+  const check: any = user.locked ? null
+    : await db.one(`SELECT $1::text = crypt($2, $1) AS ok`, [user.password_hash, password]).catch(() => null);
+  if (check?.ok) return;
+  await db.query(
+    `UPDATE users SET
+       locked_until = CASE WHEN failed_login_attempts >= 4 THEN NOW() + INTERVAL '15 minutes' ELSE locked_until END,
+       failed_login_attempts = CASE WHEN failed_login_attempts >= 4 THEN 0 ELSE failed_login_attempts + 1 END
+     WHERE id = $1`, [userId]);
+  // Not 401, which would sign the person out.
+  throw forbidden('Current password is incorrect.');
+}
+
 function assignments(input: Record<string, unknown>, columns: Record<string, string>) {
   const keys = Object.keys(columns).filter((key) => input[key] !== undefined);
   return { names: keys.map((key) => columns[key]), values: keys.map((key) => input[key]) };
@@ -236,6 +256,8 @@ export function createAccountRouter(): Router {
       avatarUrl: 'avatar_url', emergencyContact: 'emergency_contact',
     });
     const userId = me(req);
+    const { currentPassword } = parse(z.object({ currentPassword: z.string().max(200).optional() }), req.body);
+    await confirmContactChange(userId, body.email, body.phone, currentPassword);
     await db.transaction(async (client) => {
       const current = (await client.query(`SELECT email, phone FROM users WHERE id = $1 FOR UPDATE`, [userId])).rows[0];
       const newEmail = body.email && body.email !== current.email.toLowerCase() ? body.email : null;

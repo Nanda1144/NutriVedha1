@@ -56,7 +56,7 @@ Admin (`/api/v1/admin`): `auth/login`, `auth/accept-invite`, `auth/me`, `auth/lo
 | Method and path | Notes |
 |---|---|
 | GET `/dashboard` | summary |
-| GET, PUT `/profile` | partial update |
+| GET, PUT `/profile` | partial update; changing email or phone needs `currentPassword` |
 | GET, POST `/addresses`; PUT, DELETE `/addresses/:id`; PATCH `/addresses/:id/default` | owner only |
 | GET, PUT `/preferences`, `/settings` | partial update |
 | GET, POST `/saved`; DELETE `/saved/:itemType/:itemId` | RECIPE, DIET_PLAN, REPORT, PRODUCT |
@@ -114,7 +114,7 @@ No browser-based frontend integration test was run.
 
 ## Known limitations
 - The finalized user frontend does not store the refresh token, so sessions end after 15 minutes.
-- Email and phone changes are not verified.
+- New email addresses and phone numbers are not verified.
 - No fitness partner approval check.
 - Gateway rate limits are in memory, per instance. The session check allows requests if auth is unreachable.
 - Gateway health response differs from the guide.
