@@ -60,6 +60,14 @@ test('logout, idle time and the absolute limit all stop refresh', async () => {
   }
 });
 
+test('the administrator list returns full profiles', async () => {
+  await db.query(`UPDATE admin_accounts SET role = 'SUPER_ADMIN' WHERE email = $1`, [email]);
+  const { token, admin } = await login();
+  const list = await call('GET', `/admin/administrators?search=${email}`, undefined, token);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body, [{ ...admin, lastLogin: list.body[0].lastLogin }]);
+});
+
 test('delivery posts to the webhook and fails safely', async () => {
   const received: any[] = [];
   const hook = createServer((req, res) => {

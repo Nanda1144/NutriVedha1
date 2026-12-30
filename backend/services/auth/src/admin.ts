@@ -38,24 +38,25 @@ async function record(req: Request, action: string, targetType: string, targetId
   await audit({ actorId: auth.userId, actorRole: auth.role, action, targetType, targetId, description, ip: req.ip });
 }
 
+const ADMIN_SELECT = `SELECT a.*, ARRAY(SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
+    JOIN permissions p ON p.id = rp.permission_id WHERE UPPER(r.name) = UPPER(a.role)) AS permissions
+  FROM admin_accounts a`;
+
+const presentAdmin = (row: any) => ({
+  id: row.id,
+  name: row.display_name,
+  email: row.email,
+  role: isSuper(row.role) ? 'SUPER_ADMIN' : row.role,
+  permissions: isSuper(row.role) ? ['*'] : row.permissions,
+  lastLogin: row.last_login_at ? new Date(row.last_login_at).toISOString() : 'Never',
+  status: row.invite_token_hash ? 'INVITED' : row.is_active ? 'ACTIVE' : 'SUSPENDED',
+  createdAt: new Date(row.created_at).toISOString(),
+});
+
 async function profile(id: string) {
-  const row: any = await db.one(
-    `SELECT a.*, ARRAY(SELECT p.code FROM roles r JOIN role_permissions rp ON rp.role_id = r.id
-        JOIN permissions p ON p.id = rp.permission_id WHERE UPPER(r.name) = UPPER(a.role)) AS permissions
-     FROM admin_accounts a WHERE a.id = $1`,
-    [id],
-  );
+  const row: any = await db.one(`${ADMIN_SELECT} WHERE a.id = $1`, [id]);
   if (!row) throw notFound('Administrator not found.');
-  return {
-    id: row.id,
-    name: row.display_name,
-    email: row.email,
-    role: isSuper(row.role) ? 'SUPER_ADMIN' : row.role,
-    permissions: isSuper(row.role) ? ['*'] : row.permissions,
-    lastLogin: row.last_login_at ? new Date(row.last_login_at).toISOString() : 'Never',
-    status: row.invite_token_hash ? 'INVITED' : row.is_active ? 'ACTIVE' : 'SUSPENDED',
-    createdAt: new Date(row.created_at).toISOString(),
-  };
+  return presentAdmin(row);
 }
 
 const revokeSessions = (adminId: string, exceptHash = '') =>
@@ -189,11 +190,10 @@ export function createAdminRouter(): Router {
   router.get('/administrators', superOnly, asyncHandler(async (req, res) => {
     const search = String(req.query.search ?? '');
     const rows = await db.many(
-      `SELECT id FROM admin_accounts WHERE display_name ILIKE $1 OR email ILIKE $1 ORDER BY created_at LIMIT 200`,
+      `${ADMIN_SELECT} WHERE a.display_name ILIKE $1 OR a.email ILIKE $1 ORDER BY a.created_at LIMIT 200`,
       [`%${search}%`],
     );
-    const all = await Promise.all(rows.map((row: any) => profile(row.id)));
-    sendRaw(res, all.filter((a) => (!req.query.status || a.status === req.query.status)
+    sendRaw(res, rows.map(presentAdmin).filter((a) => (!req.query.status || a.status === req.query.status)
       && (!req.query.role || a.role === req.query.role)));
   }));
 

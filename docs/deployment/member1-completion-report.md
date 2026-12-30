@@ -15,7 +15,7 @@
 - `backend/gateway/src/index.ts`
 - `backend/services/auth/src/`: `identity.ts` (users, providers, internal), `admin.ts`
 - `backend/services/user/src/`: `account.ts` (own account), `admin.ts`, `lifecycle.ts`
-- `database/migrations/`: `001`, `011`, `012`, `013`
+- `database/migrations/`: `001`, `011`, `012`, `013`, `014`
 
 ## Gateway routes (`/api/v1/...`)
 | Prefix | Service |
