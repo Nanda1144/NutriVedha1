@@ -76,7 +76,11 @@ async function issue(client: Queryable, user: any, remember: boolean, extra: Rec
 /** Checks the password, applying the 5 attempts / 15 minutes lockout. Errors stay generic. */
 async function authenticate(who: string, pass: string): Promise<any> {
   const user: any = await db.one(`${SELECT_USER} WHERE ${BY_IDENTIFIER}`, [who]);
-  if (!user || user.locked) throw unauthorized('Invalid credentials.');
+  if (!user || user.locked) {
+    // Spend the same hashing time, so response speed does not reveal which accounts exist.
+    await db.query(`SELECT crypt($1, gen_salt('bf', 12))`, [pass]);
+    throw unauthorized('Invalid credentials.');
+  }
   const check: any = await db.one(`SELECT $1::text = crypt($2, $1) AS ok`, [user.password_hash, pass]).catch(() => null);
   if (!check?.ok) {
     await db.query(
@@ -213,6 +217,13 @@ export function createIdentityRouter(): Router {
     const id = z.guid().safeParse(getAuth(req).userId);
     const user: any = id.success ? await db.one(`${SELECT_USER} WHERE u.id = $1`, [id.data]) : null;
     if (!usable(user)) throw unauthorized('Account is not available.');
+    const sid = z.guid().safeParse((jwt.decode(req.header('authorization')?.slice(7) ?? '') as { sid?: string } | null)?.sid);
+    // A session ended by logout stops here. A merely rotated one stays valid until its access token expires.
+    if (sid.success && !(await db.one(
+      `SELECT 1 FROM refresh_tokens WHERE id = $1 AND user_id = $2 AND (NOT is_revoked OR rotated_at IS NOT NULL)`,
+      [sid.data, user.id]))) {
+      throw unauthorized('Session has ended. Please sign in again.');
+    }
     sendOk(res, present(user));
   }));
 
@@ -302,18 +313,25 @@ export function createInternalRouter(): Router {
   router.post('/accounts', requireInternal, asyncHandler(async (req, res) => {
     const body = parse(z.object({
       fullName: z.string().trim().min(2).max(150), email, phone: phone.optional(), password,
-      role: z.enum(['Doctor', 'Nutritionist', 'Trainer']),
+      role: z.string().transform((v) => v.toUpperCase()).pipe(z.enum(['DOCTOR', 'NUTRITIONIST', 'FITNESS_PARTNER', 'TRAINER'])),
     }), req.body);
-    const row: any = await db.one(
-      `INSERT INTO users (email, phone, password_hash, full_name, role_id)
-       SELECT $1, $2, crypt($3, gen_salt('bf', 12)), $4, id FROM roles WHERE name = $5
-       RETURNING id`,
-      [body.email, body.phone ?? null, body.password, body.fullName, body.role],
-    );
-    if (!row) throw notFound('Role not found. Run the seed first.');
+    // Fitness partners are stored under the existing 'Trainer' role.
+    const role = { DOCTOR: 'Doctor', NUTRITIONIST: 'Nutritionist', FITNESS_PARTNER: 'Trainer', TRAINER: 'Trainer' }[body.role];
+    const id = await db.transaction(async (client) => {
+      const taken = await client.query(`SELECT 1 FROM users WHERE LOWER(email) = $1 OR phone = $2`, [body.email, body.phone ?? null]);
+      if (taken.rows.length) throw conflict('An account with this email or phone already exists.');
+      const { rows } = await client.query(
+        `INSERT INTO users (email, phone, password_hash, full_name, role_id)
+         SELECT $1, $2, crypt($3, gen_salt('bf', 12)), $4, id FROM roles WHERE name = $5
+         RETURNING id`,
+        [body.email, body.phone ?? null, body.password, body.fullName, role]);
+      if (!rows.length) throw notFound('Role not found. Run the seed first.');
+      await client.query(`INSERT INTO user_profiles (user_id) VALUES ($1)`, [rows[0].id]);
+      return rows[0].id as string;
+    });
     await audit({ actorId: 'internal', actorRole: 'SERVICE', action: 'PROVIDER_ACCOUNT_CREATE',
-      targetType: 'user', targetId: row.id, description: `${body.role} account created.`, ip: req.ip });
-    sendCreated(res, { id: row.id, email: body.email, role: body.role });
+      targetType: 'user', targetId: id, description: `${role} account created.`, ip: req.ip });
+    sendCreated(res, { id, email: body.email, role });
   }));
   return router;
 }

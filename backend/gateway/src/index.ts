@@ -128,7 +128,9 @@ function sendError(
   });
 }
 
-function isPublicRoute(method: string, path: string): boolean {
+function isPublicRoute(method: string, rawPath: string): boolean {
+  // Express matches routes regardless of case, so the policy must too.
+  const path = rawPath.toLowerCase();
   const upper = method.toUpperCase();
   if (upper === 'OPTIONS') return true;
   if (path === '/health') return true;
@@ -161,7 +163,8 @@ function isPublicRoute(method: string, path: string): boolean {
   return publicAuthRoutes.includes(path);
 }
 
-function requiredRolesFor(path: string): string[] | null {
+function requiredRolesFor(rawPath: string): string[] | null {
+  const path = rawPath.toLowerCase();
   if (path === '/api/v1/admin' || path.startsWith('/api/v1/admin/')) {
     if (path === '/api/v1/admin/auth/login') return null;
     return ADMIN_ROLES;
@@ -211,7 +214,8 @@ function createApp(): express.Express {
   // Correlation ID + structured access logging.
   app.use((req: GatewayRequest, res: Response, next: NextFunction) => {
     const incoming = req.header('x-request-id');
-    const requestId = incoming && incoming.trim() ? incoming.trim() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    // Only a short, plain id is reused, so a client cannot inject text into logs.
+    const requestId = incoming && /^[A-Za-z0-9._:-]{1,100}$/.test(incoming) ? incoming : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     req.requestId = requestId;
     req.headers['x-request-id'] = requestId;
     res.setHeader('x-request-id', requestId);
@@ -240,7 +244,14 @@ function createApp(): express.Express {
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const path = req.path;
-    if (path === '/internal' || path.startsWith('/internal/') || path.startsWith('/api/v1/internal')) {
+    // No public URL may contain an "internal" segment, however deep or encoded.
+    let decoded = path;
+    try {
+      decoded = decodeURIComponent(path);
+    } catch {
+      // A malformed escape is checked as sent.
+    }
+    if (decoded.toLowerCase().split('/').includes('internal')) {
       sendError(req, res, 404, 'NOT_FOUND', `Route ${req.method} ${path} not found.`);
       return;
     }
@@ -378,6 +389,8 @@ function createApp(): express.Express {
     [
       '/api/v1/auth/login',
       '/api/v1/auth/register',
+      '/api/v1/auth/forgot-password',
+      '/api/v1/auth/reset-password',
       '/api/v1/auth/otp/request',
       '/api/v1/auth/otp/verify',
       '/api/v1/auth/doctor/login',
