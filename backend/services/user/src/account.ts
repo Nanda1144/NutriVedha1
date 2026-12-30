@@ -3,9 +3,10 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import {
-  asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, notFound, requireAuth, sendCreated, sendNoContent,
+  activity, asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, notFound, requireAuth, sendCreated, sendNoContent,
   sendOk, unauthorized,
 } from '@nutrivedha/shared';
+import { openDeletionRequest } from './lifecycle.js';
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -15,7 +16,9 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 
 const me = (req: Request) => getAuth(req).userId;
 const text = (max: number) => z.string().trim().min(1).max(max);
-const list = z.array(text(100)).max(50);
+// Trimmed, with repeats removed regardless of case.
+const list = z.array(text(100)).max(50)
+  .transform((items) => [...new Map(items.map((item) => [item.toLowerCase(), item])).values()]);
 const DOSHAS = ['Vata', 'Pitta', 'Kapha', 'Vata-Pitta', 'Pitta-Kapha', 'Vata-Kapha', 'Tridoshic'] as const;
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'] as const;
@@ -283,12 +286,18 @@ export function createAccountRouter(): Router {
 
   router.get('/preferences', guard, asyncHandler(async (req, res) => sendOk(res, await preferences(me(req)))));
   router.put('/preferences', guard, asyncHandler(async (req, res) => {
-    const { names, values } = assignments(parse(preferencesSchema, req.body), {
+    const changes = parse(preferencesSchema, req.body);
+    const before: any = await preferences(me(req));
+    const { names, values } = assignments(changes, {
       emailNotifications: 'email_notifications', smsNotifications: 'sms_notifications',
       pushNotifications: 'push_notifications', dietaryPreference: 'dietary_preference', allergies: 'allergies',
       chronicConditions: 'chronic_conditions', healthGoals: 'health_goals',
     });
     await upsert('user_preferences', me(req), names, values);
+    // Only the field names are sent, never the health details themselves.
+    const changed = (['dietaryPreference', 'allergies', 'chronicConditions', 'healthGoals'] as const)
+      .filter((key) => changes[key] !== undefined && JSON.stringify(changes[key]) !== JSON.stringify(before[key]));
+    if (changed.length) await activity(me(req), 'PREFERENCES_UPDATED', { fields: changed });
     sendOk(res, await preferences(me(req)));
   }));
 
@@ -342,19 +351,23 @@ export function createAccountRouter(): Router {
     });
   }));
 
-  // Opens a review; an administrator approves or rejects it (U12). Sessions end now.
-  router.delete('/account', guard, asyncHandler(async (req, res) => {
+  // Opens a review that an administrator approves or rejects (U12). Repeating it is harmless,
+  // so this route also accepts an account that is already pending.
+  router.delete('/account', requireAuth, asyncHandler(async (req, res) => {
     const { reason } = parse(z.object({ reason: z.string().trim().max(500).optional() }), req.body ?? {});
-    const id = me(req);
-    await db.transaction(async (client) => {
-      await client.query(
-        `UPDATE users SET deletion_requested_at = NOW(), deletion_reason = $2, updated_at = NOW() WHERE id = $1`,
-        [id, reason ?? null]);
-      await client.query(`UPDATE refresh_tokens SET is_revoked = TRUE WHERE user_id = $1`, [id]);
+    const id = parse(z.guid(), me(req));
+    if (getAuth(req).role.includes('ADMIN')) throw forbidden('Use the admin endpoints.');
+    const opened = await db.transaction(async (client) => {
+      const { rows } = await client.query(
+        `SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL AND (is_active OR deletion_requested_at IS NOT NULL)`, [id]);
+      if (!rows.length) throw unauthorized('Account is not available.');
+      return openDeletionRequest(client, id, id, reason ?? null);
     });
-    await audit({ actorId: id, actorRole: getAuth(req).role, action: 'ACCOUNT_DELETION_REQUEST', targetType: 'user',
-      targetId: id, description: 'User requested account deletion.', ip: req.ip });
-    sendOk(res, { status: 'PENDING_DELETION' });
+    if (opened) {
+      await audit({ actorId: id, actorRole: getAuth(req).role, action: 'ACCOUNT_DELETION_REQUEST', targetType: 'user',
+        targetId: id, description: 'User requested account deletion.', ip: req.ip });
+    }
+    sendOk(res, { status: 'PENDING_DELETION', message: 'Your request is waiting for review.' });
   }));
 
   router.get('/search', guard, asyncHandler(async (req, res) => {

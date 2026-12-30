@@ -43,7 +43,7 @@ test('U2, U4, U5: partial updates keep other values', async () => {
   const next = await call('PUT', '/api/v1/users/profile', 0, { weightKg: 60.5 });
   assert.deepEqual([next.body.data.heightCm, next.body.data.weightKg, next.body.data.dateOfBirth], [170, 60.5, '2000-02-29']);
   assert.equal((await call('PUT', '/profile', 0, { heightCm: -1 })).status, 400);
-  await call('PUT', '/preferences', 0, { allergies: ['nuts'] });
+  await call('PUT', '/preferences', 0, { allergies: ['nuts', ' Nuts ', 'nuts'] });
   const prefs = await call('PUT', '/preferences', 0, { healthGoals: ['sleep'] });
   assert.deepEqual([prefs.body.data.allergies, prefs.body.data.healthGoals], [['nuts'], ['sleep']]);
   const flags = await call('PUT', '/settings', 0, { twoFactor: true, researchConsent: true });
@@ -101,5 +101,8 @@ test('U1, U6, U8, U9: dashboard, saved, export, search', async () => {
 
 test('U7: deletion request ends access', async () => {
   assert.equal((await call('DELETE', '/account', 1, { reason: 'leaving' })).status, 200);
+  assert.equal((await call('DELETE', '/account', 1)).status, 200);
+  const requests = await db.many(`SELECT status, reason FROM user_deletion_requests WHERE user_id = $1`, [people[1].id]);
+  assert.deepEqual(requests, [{ status: 'PENDING', reason: 'leaving' }]);
   assert.equal((await call('GET', '/profile', 1)).status, 401);
 });
