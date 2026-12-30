@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { db, errorMiddleware, notFoundMiddleware, requestIdMiddleware, requestLoggerMiddleware } from '@nutrivedha/shared';
 import { config } from './config/env.js';
 import { createAdminRouter } from './admin.js';
+import { createAccountRouter } from './account.js';
 
 export function createApp(): Express {
   const app = express();
@@ -30,6 +31,11 @@ export function createApp(): Express {
   const admin = createAdminRouter();
   app.use('/admin', admin);
   app.use('/api/v1/admin', admin);
+
+  // The gateway strips /api/v1/users, so the same routes are also served from the root.
+  const account = createAccountRouter();
+  app.use('/api/v1/users', account);
+  app.use(account);
 
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);

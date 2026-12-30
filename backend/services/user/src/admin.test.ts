@@ -42,9 +42,23 @@ test('AA7: list, suspend and review deletion', async () => {
   assert.equal((await call('GET', '/users/44444444-4444-4444-4444-444444444401')).status, 200);
   const off = await call('PATCH', `/users/${id}/status`, { status: 'SUSPENDED', reason: 'testing' });
   assert.equal(off.body.status, 'SUSPENDED');
+  assert.equal((await call('PATCH', `/users/${id}/status`, { status: 'SUSPENDED', reason: 'testing' })).status, 409);
+  assert.equal((await call('PATCH', `/users/${id}/status`, { status: 'INACTIVE' })).status, 400);
+  assert.equal((await call('PATCH', `/users/${id}/status`, { status: 'INACTIVE', reason: 'testing' })).body.status, 'INACTIVE');
+  await db.query(
+    `INSERT INTO user_addresses (user_id, address_line1, city, state, postal_code) VALUES ($1, 'x', $2, 'AP', '1')`,
+    [id, `City-${id}`]);
+  assert.equal((await call('GET', `/users?search=City-${id}&status=INACTIVE`)).body.total, 1);
+  await call('DELETE', `/users/${id}`);
+  await call('POST', `/users/${id}/deletion-review`, { action: 'REJECT', notes: 'testing' });
+  assert.equal((await call('GET', `/users/${id}`)).body.status, 'INACTIVE');
   await call('DELETE', `/users/${id}`);
   assert.equal((await call('GET', `/users/${id}`)).body.status, 'PENDING_DELETION');
   assert.equal((await call('POST', `/users/${id}/deletion-review`, { action: 'APPROVE', notes: 'testing' })).status, 200);
-  assert.equal((await call('GET', `/users/${id}`)).status, 404);
-  assert.ok(await db.one(`SELECT 1 FROM users WHERE id = $1`, [id]), 'record is kept');
+  assert.equal((await call('GET', `/users/${id}`)).body.status, 'SUSPENDED');
+  assert.equal((await call('GET', `/users/${id}`)).body.email, `${id}@test.local`, 'data is kept');
+  assert.equal((await call('POST', `/users/${id}/deletion-review`, { action: 'APPROVE', notes: 'again' })).status, 409);
+  assert.equal((await call('PATCH', `/users/${id}/status`, { status: 'ACTIVE', reason: 'testing' })).status, 409);
+  const history = await db.many(`SELECT 1 FROM user_status_history WHERE user_id = $1`, [id]);
+  assert.equal(history.length, 6);
 });
