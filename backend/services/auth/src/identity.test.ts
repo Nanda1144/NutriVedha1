@@ -81,9 +81,15 @@ test('A7 and A8: rotation, reuse detection, logout', async () => {
 
   const last = await register();
   assert.equal((await call('GET', '/me', undefined, last.token)).status, 200);
+  const sid = JSON.parse(Buffer.from(last.token.split('.')[1], 'base64url').toString()).sid;
+  const internal = { 'x-internal-service-token': process.env.INTERNAL_SERVICE_TOKEN! };
+  const state = () => call('GET', `/internal/auth/sessions/${sid}`, undefined, undefined, internal);
+  assert.equal((await state()).body.data.active, true);
+  assert.equal((await call('GET', `/internal/auth/sessions/${sid}`)).status, 401);
   assert.equal((await call('POST', '/logout', undefined, last.token)).status, 200);
   assert.equal((await call('POST', '/logout', undefined, last.token)).status, 200);
   assert.equal((await call('GET', '/me', undefined, last.token)).status, 401);
+  assert.equal((await state()).body.data.active, false);
   assert.equal((await call('POST', '/refresh', { refreshToken: last.refreshToken })).status, 401);
 });
 

@@ -160,11 +160,16 @@ export function createAdminRouter(): Router {
     const row = await db.one(`UPDATE refresh_tokens SET is_revoked = TRUE WHERE id = $1 AND admin_id = $2 RETURNING id`,
       [req.params.id, getAuth(req).userId]);
     if (!row) throw notFound('Session not found.');
+    await record(req, 'ADMIN_SESSION_REVOKE', 'admin_session', String(req.params.id), 'Admin session revoked.');
     sendRaw(res, { success: true });
   }));
 
   router.post('/auth/change-password', asyncHandler(async (req, res) => {
-    const body = parse(z.object({ currentPassword: z.string().max(200), newPassword: z.string().max(200) }), req.body);
+    const body = parse(z.object({
+      currentPassword: z.string().max(200), newPassword: z.string().max(200), confirmPassword: z.string().max(200).optional(),
+    }), req.body);
+    if (body.confirmPassword !== undefined && body.confirmPassword !== body.newPassword) throw badRequest('Passwords do not match.');
+    if (body.newPassword === body.currentPassword) throw badRequest('Choose a password different from the current one.');
     await assertStrong(body.newPassword);
     const row = await db.one(
       `UPDATE admin_accounts SET password_hash = crypt($3, gen_salt('bf', 12)), updated_at = NOW()

@@ -50,6 +50,7 @@ interface GatewayIdentity {
   portal?: string;
   permissions: string[];
   email?: string;
+  sessionId?: string;
 }
 
 type GatewayRequest = Request & {
@@ -91,9 +92,37 @@ function verifyBearerToken(req: Request): GatewayIdentity | null {
       portal: typeof payload.portal === 'string' ? payload.portal : undefined,
       permissions: splitList(payload.permissions),
       email: typeof payload.email === 'string' ? payload.email : undefined,
+      sessionId: typeof payload.sid === 'string' ? payload.sid : undefined,
     };
   } catch {
     return null;
+  }
+}
+
+const AUTH_URL = (process.env.AUTH_SERVICE_URL ?? 'http://localhost:3001').replace(/\/+$/, '');
+const SESSION_CACHE_MS = 15_000;
+const sessionCache = new Map<string, { active: boolean; until: number }>();
+
+/**
+ * Asks the auth service whether a session is still valid. If it cannot answer, the request is
+ * allowed: the signature is already verified and the token expires within 15 minutes.
+ */
+async function sessionActive(sessionId: string): Promise<boolean> {
+  const cached = sessionCache.get(sessionId);
+  if (cached && cached.until > Date.now()) return cached.active;
+  try {
+    const response = await fetch(`${AUTH_URL}/internal/auth/sessions/${encodeURIComponent(sessionId)}`, {
+      headers: { 'x-internal-service-token': INTERNAL_SERVICE_TOKEN },
+      signal: AbortSignal.timeout(500),
+    });
+    if (!response.ok) return true;
+    const body = (await response.json()) as { data?: { active?: boolean } };
+    const active = body.data?.active !== false;
+    if (sessionCache.size > 10_000) sessionCache.clear();
+    sessionCache.set(sessionId, { active, until: Date.now() + SESSION_CACHE_MS });
+    return active;
+  } catch {
+    return true;
   }
 }
 
@@ -353,6 +382,8 @@ function createApp(): express.Express {
   const globalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: parsePositiveInt(process.env.GATEWAY_RATE_LIMIT_GLOBAL, 100),
+    // Signed-in people are counted individually, so one shared network does not block everyone.
+    keyGenerator: (req) => verifyBearerToken(req)?.userId ?? req.ip ?? 'unknown',
     standardHeaders: true,
     legacyHeaders: false,
     validate: false,
@@ -378,6 +409,7 @@ function createApp(): express.Express {
   const broadcastLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
     limit: parsePositiveInt(process.env.GATEWAY_RATE_LIMIT_BROADCAST, 5),
+    keyGenerator: (req) => (req as GatewayRequest).identity?.userId ?? req.ip ?? 'unknown',
     standardHeaders: true,
     legacyHeaders: false,
     validate: false,
@@ -402,7 +434,7 @@ function createApp(): express.Express {
   );
 
   // Authentication gate + identity header isolation/injection.
-  app.use((req: GatewayRequest, res: Response, next: NextFunction) => {
+  app.use(async (req: GatewayRequest, res: Response, next: NextFunction) => {
     // Never trust client-supplied identity headers.
     for (const header of IDENTITY_HEADERS) {
       delete req.headers[header];
@@ -414,6 +446,11 @@ function createApp(): express.Express {
 
     if (!isPublic && !identity) {
       sendError(req, res, 401, 'UNAUTHORIZED', 'Authentication required. Provide a valid Bearer token.');
+      return;
+    }
+
+    if (identity?.sessionId && !isPublic && INTERNAL_SERVICE_TOKEN && !(await sessionActive(identity.sessionId))) {
+      sendError(req, res, 401, 'SESSION_ENDED', 'Session has ended. Please sign in again.');
       return;
     }
 

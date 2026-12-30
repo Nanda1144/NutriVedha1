@@ -310,6 +310,20 @@ export function createIdentityRouter(): Router {
 /** A14: trusted services create provider logins. Blocked at the gateway, needs the service token. */
 export function createInternalRouter(): Router {
   const router = Router();
+  // Lets the gateway reject logged-out sessions and suspended accounts before the access token expires.
+  router.get('/sessions/:sid', requireInternal, asyncHandler(async (req, res) => {
+    const sid = z.guid().safeParse(req.params.sid);
+    const row: any = sid.success ? await db.one(
+      `SELECT u.is_active AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL
+              AND (NOT t.is_revoked OR t.rotated_at IS NOT NULL)
+              AND COALESCE(d.verification_status, n.verification_status, '') <> ALL($2::text[]) AS active
+         FROM refresh_tokens t JOIN users u ON u.id = t.user_id
+         LEFT JOIN doctor_profiles d ON d.user_id = u.id
+         LEFT JOIN nutritionist_profiles n ON n.user_id = u.id
+        WHERE t.id = $1`, [sid.data, BLOCKED_PROVIDER]) : null;
+    sendOk(res, { active: Boolean(row?.active) });
+  }));
+
   router.post('/accounts', requireInternal, asyncHandler(async (req, res) => {
     const body = parse(z.object({
       fullName: z.string().trim().min(2).max(150), email, phone: phone.optional(), password,
