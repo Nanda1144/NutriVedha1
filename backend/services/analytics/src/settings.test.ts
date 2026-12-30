@@ -57,3 +57,9 @@ test('ST5: notification settings', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.body.operational.email, false);
 });
+
+test('only a super administrator changes sign-in rules', async () => {
+  const current = (await call('GET', '')).body;
+  assert.equal((await call('PUT', '', { maxFailedLogins: current.maxFailedLogins }, 'ADMIN')).status, 200);
+  assert.equal((await call('PUT', '', { maxFailedLogins: current.maxFailedLogins === 20 ? 19 : 20 }, 'ADMIN')).status, 403);
+});
