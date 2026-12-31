@@ -121,7 +121,7 @@ test('canonical migrations and seed are idempotent and telemedicine enforces str
     const tableCount = await scopedClient.query(
       `SELECT COUNT(*)::int AS total FROM information_schema.tables WHERE table_schema = current_schema()`,
     );
-    assert.equal(tableCount.rows[0].total, 77, 'initial schema + migrations + migration tracking table should create 77 tables');
+    assert.equal(tableCount.rows[0].total, 93, 'initial schema + migrations + migration tracking table should create 93 tables');
 
     const seedSql = await fs.readFile(path.join(repoRoot, 'database/seed/seed.sql'), 'utf8');
     await scopedClient.query(seedSql);

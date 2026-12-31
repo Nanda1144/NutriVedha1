@@ -38,12 +38,16 @@ const TRANSITIONS: Record<string, string[]> = {
   SUSPENDED: ['APPROVED', 'INACTIVE'],
   INACTIVE: ['APPROVED'],
   REJECTED: ['APPROVED'],
+  NOT_SUBMITTED: ['APPROVED', 'REJECTED'],
+  UNDER_REVIEW: ['APPROVED', 'REJECTED'],
+  ADDITIONAL_DOCUMENTS: ['APPROVED', 'REJECTED'],
 };
+const ADMIN_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED', 'INACTIVE'];
 
 export interface ProviderConfig {
-  kind: 'SELLER' | 'DELIVERY_PARTNER';
-  table: 'sellers' | 'delivery_partners';
-  documents: 'seller_documents' | 'delivery_partner_documents';
+  kind: 'SELLER' | 'DELIVERY_PARTNER' | 'FITNESS_PARTNER';
+  table: 'sellers' | 'delivery_partners' | 'fitness_partner_profiles';
+  documents: 'seller_documents' | 'delivery_partner_documents' | 'fitness_partner_documents';
   read: string[];
   verify: string[];
 }
@@ -70,7 +74,8 @@ export function providerRouter(config: ProviderConfig): Router {
       commissionPct: kind === 'SELLER' ? Number(r.commission_pct) : undefined,
       vehicleType: r.vehicle_type ?? undefined,
       serviceZones: kind === 'DELIVERY_PARTNER' ? r.service_zones : undefined,
-      status: r.status, appliedAt: r.applied_at, approvedAt: r.approved_at ?? undefined,
+      // The admin portal knows fewer states than the fitness verification workflow.
+      status: ADMIN_STATUSES.includes(r.status) ? r.status : 'PENDING', appliedAt: r.applied_at, approvedAt: r.approved_at ?? undefined,
       notes: r.notes ?? undefined,
       documents: docs.filter((d) => d.provider_id === r.id).map((d) => ({
         id: d.id, label: d.label, fileName: d.file_name, uploadedAt: d.uploaded_at, verified: d.verified,
@@ -92,7 +97,7 @@ export function providerRouter(config: ProviderConfig): Router {
     const q = parseInput(z.object({ ...pageQuery, search: z.string().max(100).optional(), status: z.string().max(20).optional() }), req.query);
     const params = [q.search ? likeTerm(q.search) : null, q.status && q.status !== 'ALL' ? q.status : null];
     const where = `($1::text IS NULL OR full_name ILIKE $1 OR business_name ILIKE $1 OR email ILIKE $1 OR city ILIKE $1)
-      AND ($2::text IS NULL OR status = $2)`;
+      AND ($2::text IS NULL OR status = $2 OR ($2 = 'PENDING' AND status IN ('UNDER_REVIEW', 'ADDITIONAL_DOCUMENTS', 'NOT_SUBMITTED')))`;
     const count = await db.one<any>(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${where}`, params);
     const rows = await db.many<any>(`SELECT * FROM ${table} WHERE ${where} ORDER BY applied_at DESC, id LIMIT $3 OFFSET $4`,
       [...params, q.limit, (q.page - 1) * q.limit]);
@@ -124,7 +129,7 @@ export function providerRouter(config: ProviderConfig): Router {
     await audit({ actorId: adminId, actorRole: getAuth(req).role, action: `${kind}_STATUS_CHANGE`,
       targetType: kind, targetId: id, description: `Status set to ${body.status}.`, ip: req.ip });
     if (userId) {
-      await notify({ recipientType: 'USER', recipientId: userId, type: 'VERIFICATION_STATUS',
+      await notify({ recipientType: kind === 'FITNESS_PARTNER' ? 'FITNESS_PARTNER' : 'USER', recipientId: userId, type: 'VERIFICATION_STATUS',
         title: 'Account status updated', message: `Your ${kind.toLowerCase().replace('_', ' ')} status is now ${body.status}.` });
     }
     sendRaw(res, await one(id));
