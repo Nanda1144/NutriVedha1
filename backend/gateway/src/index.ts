@@ -170,6 +170,7 @@ function isPublicRoute(method: string, rawPath: string): boolean {
     if (path === '/api/v1/telemedicine/doctors' || path.startsWith('/api/v1/telemedicine/doctors/')) {
       return true;
     }
+    if (path === '/api/v1/marketplace/categories') return true;
     if (path === '/api/v1/marketplace/products' || path.startsWith('/api/v1/marketplace/products/')) {
       return true;
     }
