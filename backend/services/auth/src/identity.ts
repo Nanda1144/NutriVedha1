@@ -7,6 +7,7 @@ import {
   asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, logger, notFound,
   requireAuth, requireInternal, sendCreated, sendOk, sha256, unauthorized,
 } from '@nutrivedha/shared';
+import { send } from './delivery.js';
 
 const ACCESS_SECONDS = 15 * 60;
 const BLOCKED_PROVIDER = ['SUSPENDED', 'INACTIVE', 'REJECTED'];
@@ -76,7 +77,11 @@ async function issue(client: Queryable, user: any, remember: boolean, extra: Rec
 /** Checks the password, applying the 5 attempts / 15 minutes lockout. Errors stay generic. */
 async function authenticate(who: string, pass: string): Promise<any> {
   const user: any = await db.one(`${SELECT_USER} WHERE ${BY_IDENTIFIER}`, [who]);
-  if (!user || user.locked) throw unauthorized('Invalid credentials.');
+  if (!user || user.locked) {
+    // Spend the same hashing time, so response speed does not reveal which accounts exist.
+    await db.query(`SELECT crypt($1, gen_salt('bf', 12))`, [pass]);
+    throw unauthorized('Invalid credentials.');
+  }
   const check: any = await db.one(`SELECT $1::text = crypt($2, $1) AS ok`, [user.password_hash, pass]).catch(() => null);
   if (!check?.ok) {
     await db.query(
@@ -96,9 +101,17 @@ async function authenticate(who: string, pass: string): Promise<any> {
 const record = (req: Request, userId: string, role: string, action: string) =>
   audit({ actorId: userId, actorRole: role, action, targetType: 'user', targetId: userId, description: action, ip: req.ip });
 
-/** No email or SMS provider is configured yet. Codes are only echoed when explicitly enabled outside production. */
-function deliver(kind: 'otp' | 'reset', userId: string, code: string): Record<string, string> {
-  logger.warn('no delivery adapter configured', { kind, userId });
+/** Not awaited, so the response time does not reveal whether the account exists. */
+function deliver(kind: 'otp' | 'reset', user: any, code: string, channel: 'email' | 'sms'): Record<string, string> {
+  const resetPage = process.env.PASSWORD_RESET_URL;
+  void send({
+    channel,
+    to: channel === 'sms' ? user.phone : user.email,
+    template: kind === 'otp' ? 'otp' : 'password_reset',
+    code,
+    link: kind === 'reset' && resetPage ? `${resetPage}?token=${code}` : undefined,
+    expiresInMinutes: kind === 'otp' ? 10 : 30,
+  }, user.id);
   const expose = process.env.NODE_ENV !== 'production' && process.env.AUTH_EXPOSE_DEV_CODES === 'true';
   return expose ? { [kind === 'otp' ? 'devOtp' : 'devResetToken']: code } : {};
 }
@@ -186,7 +199,7 @@ export function createIdentityRouter(): Router {
         [user.id, sha256(`${user.id}:${code}`)]);
       return true;
     });
-    generic(res, made ? deliver('otp', user.id, code) : {});
+    generic(res, made ? deliver('otp', user, code, body.identifier.includes('@') ? 'email' : 'sms') : {});
   }));
 
   router.post('/otp/verify', asyncHandler(async (req, res) => {
@@ -213,6 +226,13 @@ export function createIdentityRouter(): Router {
     const id = z.guid().safeParse(getAuth(req).userId);
     const user: any = id.success ? await db.one(`${SELECT_USER} WHERE u.id = $1`, [id.data]) : null;
     if (!usable(user)) throw unauthorized('Account is not available.');
+    const sid = z.guid().safeParse((jwt.decode(req.header('authorization')?.slice(7) ?? '') as { sid?: string } | null)?.sid);
+    // A session ended by logout stops here. A merely rotated one stays valid until its access token expires.
+    if (sid.success && !(await db.one(
+      `SELECT 1 FROM refresh_tokens WHERE id = $1 AND user_id = $2 AND (NOT is_revoked OR rotated_at IS NOT NULL)`,
+      [sid.data, user.id]))) {
+      throw unauthorized('Session has ended. Please sign in again.');
+    }
     sendOk(res, present(user));
   }));
 
@@ -271,7 +291,7 @@ export function createIdentityRouter(): Router {
     await db.query(`UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL`, [user.id]);
     await db.query(`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '30 minutes')`,
       [user.id, sha256(token)]);
-    generic(res, deliver('reset', user.id, token));
+    generic(res, deliver('reset', user, token, 'email'));
   }));
 
   router.post('/reset-password', asyncHandler(async (req, res) => {
@@ -299,21 +319,42 @@ export function createIdentityRouter(): Router {
 /** A14: trusted services create provider logins. Blocked at the gateway, needs the service token. */
 export function createInternalRouter(): Router {
   const router = Router();
+  // Lets the gateway reject logged-out sessions and suspended accounts before the access token expires.
+  router.get('/sessions/:sid', requireInternal, asyncHandler(async (req, res) => {
+    const sid = z.guid().safeParse(req.params.sid);
+    const row: any = sid.success ? await db.one(
+      `SELECT u.is_active AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL
+              AND (NOT t.is_revoked OR t.rotated_at IS NOT NULL)
+              AND COALESCE(d.verification_status, n.verification_status, '') <> ALL($2::text[]) AS active
+         FROM refresh_tokens t JOIN users u ON u.id = t.user_id
+         LEFT JOIN doctor_profiles d ON d.user_id = u.id
+         LEFT JOIN nutritionist_profiles n ON n.user_id = u.id
+        WHERE t.id = $1`, [sid.data, BLOCKED_PROVIDER]) : null;
+    sendOk(res, { active: Boolean(row?.active) });
+  }));
+
   router.post('/accounts', requireInternal, asyncHandler(async (req, res) => {
     const body = parse(z.object({
       fullName: z.string().trim().min(2).max(150), email, phone: phone.optional(), password,
-      role: z.enum(['Doctor', 'Nutritionist', 'Trainer']),
+      role: z.string().transform((v) => v.toUpperCase()).pipe(z.enum(['DOCTOR', 'NUTRITIONIST', 'FITNESS_PARTNER', 'TRAINER'])),
     }), req.body);
-    const row: any = await db.one(
-      `INSERT INTO users (email, phone, password_hash, full_name, role_id)
-       SELECT $1, $2, crypt($3, gen_salt('bf', 12)), $4, id FROM roles WHERE name = $5
-       RETURNING id`,
-      [body.email, body.phone ?? null, body.password, body.fullName, body.role],
-    );
-    if (!row) throw notFound('Role not found. Run the seed first.');
+    // Fitness partners are stored under the existing 'Trainer' role.
+    const role = { DOCTOR: 'Doctor', NUTRITIONIST: 'Nutritionist', FITNESS_PARTNER: 'Trainer', TRAINER: 'Trainer' }[body.role];
+    const id = await db.transaction(async (client) => {
+      const taken = await client.query(`SELECT 1 FROM users WHERE LOWER(email) = $1 OR phone = $2`, [body.email, body.phone ?? null]);
+      if (taken.rows.length) throw conflict('An account with this email or phone already exists.');
+      const { rows } = await client.query(
+        `INSERT INTO users (email, phone, password_hash, full_name, role_id)
+         SELECT $1, $2, crypt($3, gen_salt('bf', 12)), $4, id FROM roles WHERE name = $5
+         RETURNING id`,
+        [body.email, body.phone ?? null, body.password, body.fullName, role]);
+      if (!rows.length) throw notFound('Role not found. Run the seed first.');
+      await client.query(`INSERT INTO user_profiles (user_id) VALUES ($1)`, [rows[0].id]);
+      return rows[0].id as string;
+    });
     await audit({ actorId: 'internal', actorRole: 'SERVICE', action: 'PROVIDER_ACCOUNT_CREATE',
-      targetType: 'user', targetId: row.id, description: `${body.role} account created.`, ip: req.ip });
-    sendCreated(res, { id: row.id, email: body.email, role: body.role });
+      targetType: 'user', targetId: id, description: `${role} account created.`, ip: req.ip });
+    sendCreated(res, { id, email: body.email, role });
   }));
   return router;
 }

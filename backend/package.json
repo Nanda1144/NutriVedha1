@@ -21,6 +21,7 @@
     "test:member2": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
     "db:migrate:member2": "node scripts/apply-member2-migration.mjs",
     "db:migrate": "node scripts/apply-migrations.mjs",
+    "db:seed:demo": "node scripts/seed-demo-identity.mjs",
     "db:backup": "node scripts/backup-database.mjs",
     "db:restore": "node scripts/restore-database.mjs",
     "medical:rotate-keys": "node scripts/rotate-medical-keys.mjs",

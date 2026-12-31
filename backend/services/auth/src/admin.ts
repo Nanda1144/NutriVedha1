@@ -7,6 +7,7 @@ import {
   asyncHandler, audit, badRequest, conflict, db, forbidden, getAuth, notFound, requireActiveSession,
   requireAuth, requireRole, sendRaw, sha256, unauthorized,
 } from '@nutrivedha/shared';
+import { startAdminRefresh } from './adminRefresh.js';
 
 const SYSTEM_ROLES = ['USER', 'DOCTOR', 'NUTRITIONIST', 'TRAINER', 'FARMER', 'DELIVERYPARTNER', 'ADMIN'];
 const ADMIN_ROLES = ['SUPER_ADMIN', 'SYSTEM_OPERATOR', 'CONTENT_MANAGER', 'SUPPORT_AGENT', 'SUPPORT_SPECIALIST', 'COMPLIANCE_OFFICER', 'ADMIN'];
@@ -96,9 +97,9 @@ export function createAdminRouter(): Router {
     if (!secret) throw new Error('JWT_SECRET is not set.');
     const jti = randomUUID();
     const role = isSuper(account.role) ? 'SUPER_ADMIN' : 'ADMIN';
-    await db.query(
+    const session: any = await db.one(
       `INSERT INTO refresh_tokens (admin_id, token_hash, expires_at, ip_address, user_agent)
-       VALUES ($1, $2, NOW() + $3::int * INTERVAL '1 minute', $4, $5)`,
+       VALUES ($1, $2, NOW() + $3::int * INTERVAL '1 minute', $4, $5) RETURNING id`,
       [account.id, sha256(jti), rules.session_timeout_minutes, req.ip ?? null, req.header('user-agent') ?? ''],
     );
     await db.query(
@@ -110,7 +111,7 @@ export function createAdminRouter(): Router {
       { expiresIn: rules.session_timeout_minutes * 60 });
     await audit({ actorId: account.id, actorRole: role, action: 'ADMIN_LOGIN', targetType: 'admin_account',
       targetId: account.id, description: 'Admin signed in.', ip: req.ip });
-    sendRaw(res, { token, admin });
+    sendRaw(res, { token, refreshToken: await startAdminRefresh(session.id), admin });
   }));
 
   router.post('/auth/accept-invite', asyncHandler(async (req, res) => {
@@ -160,11 +161,16 @@ export function createAdminRouter(): Router {
     const row = await db.one(`UPDATE refresh_tokens SET is_revoked = TRUE WHERE id = $1 AND admin_id = $2 RETURNING id`,
       [req.params.id, getAuth(req).userId]);
     if (!row) throw notFound('Session not found.');
+    await record(req, 'ADMIN_SESSION_REVOKE', 'admin_session', String(req.params.id), 'Admin session revoked.');
     sendRaw(res, { success: true });
   }));
 
   router.post('/auth/change-password', asyncHandler(async (req, res) => {
-    const body = parse(z.object({ currentPassword: z.string().max(200), newPassword: z.string().max(200) }), req.body);
+    const body = parse(z.object({
+      currentPassword: z.string().max(200), newPassword: z.string().max(200), confirmPassword: z.string().max(200).optional(),
+    }), req.body);
+    if (body.confirmPassword !== undefined && body.confirmPassword !== body.newPassword) throw badRequest('Passwords do not match.');
+    if (body.newPassword === body.currentPassword) throw badRequest('Choose a password different from the current one.');
     await assertStrong(body.newPassword);
     const row = await db.one(
       `UPDATE admin_accounts SET password_hash = crypt($3, gen_salt('bf', 12)), updated_at = NOW()

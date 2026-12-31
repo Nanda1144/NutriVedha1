@@ -54,6 +54,12 @@ test('A1: register, fixed role, duplicates and validation', async () => {
   }
 });
 
+test('malformed JSON is a bad request, not a server error', async () => {
+  const res = await fetch(`${base}/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as any).code, 'VALIDATION_FAILED');
+});
+
 test('A2 and A6: login by email or phone, me, lockout', async () => {
   const { who } = await register();
   for (const identifier of [who.email.toUpperCase(), who.phone]) {
@@ -80,8 +86,16 @@ test('A7 and A8: rotation, reuse detection, logout', async () => {
   assert.deepEqual(racing.map((r) => r.status).sort(), [200, 401]);
 
   const last = await register();
+  assert.equal((await call('GET', '/me', undefined, last.token)).status, 200);
+  const sid = JSON.parse(Buffer.from(last.token.split('.')[1], 'base64url').toString()).sid;
+  const internal = { 'x-internal-service-token': process.env.INTERNAL_SERVICE_TOKEN! };
+  const state = () => call('GET', `/internal/auth/sessions/${sid}`, undefined, undefined, internal);
+  assert.equal((await state()).body.data.active, true);
+  assert.equal((await call('GET', `/internal/auth/sessions/${sid}`)).status, 401);
   assert.equal((await call('POST', '/logout', undefined, last.token)).status, 200);
   assert.equal((await call('POST', '/logout', undefined, last.token)).status, 200);
+  assert.equal((await call('GET', '/me', undefined, last.token)).status, 401);
+  assert.equal((await state()).body.data.active, false);
   assert.equal((await call('POST', '/refresh', { refreshToken: last.refreshToken })).status, 401);
 });
 
@@ -114,6 +128,10 @@ test('A4 and A14: provider accounts and portal login', async () => {
   const made = await call('POST', '/internal/auth/accounts', body, undefined, headers);
   assert.equal(made.status, 201);
   const login = { identifier: body.email, password: body.password };
+  assert.ok(await db.one(`SELECT 1 FROM user_profiles WHERE user_id = $1`, [made.body.data.id]));
+  const again = { ...body, email: body.email.toUpperCase(), role: 'DOCTOR' };
+  assert.equal((await call('POST', '/internal/auth/accounts', again, undefined, headers)).status, 409);
+  assert.equal((await call('POST', '/internal/auth/accounts', { ...body, role: 'ADMIN' }, undefined, headers)).status, 400);
   assert.equal((await call('POST', '/doctor/login', login)).body.data.verificationStatus, 'NOT_SUBMITTED');
   assert.equal((await call('POST', '/nutritionist/login', login)).status, 403);
   assert.equal((await call('POST', '/login', login)).status, 403);
