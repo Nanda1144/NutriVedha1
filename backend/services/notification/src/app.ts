@@ -15,6 +15,7 @@ import {
   parsePagination,
   requireActiveSession,
   requireAuth,
+  requirePermission,
   requireInternal,
   requireRole,
   sendCreated,
@@ -30,6 +31,7 @@ import {
   requestLoggerMiddleware,
 } from '@nutrivedha/shared';
 import { config } from './config/env.js';
+import { dispatchChannels } from './adapters.js';
 
 const RECIPIENT_TYPES = ['USER', 'DOCTOR', 'NUTRITIONIST', 'FITNESS_PARTNER', 'ADMIN'] as const;
 const PRIORITIES = ['LOW', 'NORMAL', 'HIGH', 'CRITICAL'] as const;
@@ -130,6 +132,17 @@ function normalizePreferenceKey(value: unknown): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function filterList<T extends object>(req: Request, res: Response, items: T[]): T[] {
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+  const found = search
+    ? items.filter((item) => Object.values(item).some((v) => typeof v === 'string' && v.toLowerCase().includes(search)))
+    : items;
+  res.setHeader('X-Total-Count', found.length);
+  if (req.query.page === undefined && req.query.limit === undefined) return found;
+  const { offset, limit } = parsePagination(req.query as Record<string, unknown>, { page: 1, limit: 20, maxLimit: 100 });
+  return found.slice(offset, offset + limit);
+}
+
 function assertDateRange(start: unknown, end: unknown): void {
   if (start && end && new Date(end as string) <= new Date(start as string)) {
     throw badRequest('The end date must be after the start date.');
@@ -219,17 +232,19 @@ async function loadPreferences(recipientType: NotificationRecipientType, recipie
   return {};
 }
 
-async function isNotificationSuppressed(
-  recipientType: NotificationRecipientType,
-  recipientId: string,
+const PREFERENCE_DEFAULTS: Record<string, boolean> = Object.fromEntries(
+  ['inApp', 'email', 'sms', 'push', 'APPOINTMENT', 'PRESCRIPTION', 'DIET_PLAN', 'ORDER', 'MEMBERSHIP', 'SESSION',
+    'ASSIGNMENT', 'ATTENDANCE', 'SYSTEM', 'BROADCAST', 'PAYMENT'].map((key) => [key, true]),
+);
+
+/** Security and critical messages are always delivered. */
+function isSuppressedBy(
+  prefs: Record<string, unknown>,
   type: string,
   category: string | null | undefined,
   priority: string,
-): Promise<boolean> {
-  const normalizedType = type.toUpperCase();
-  if (priority === 'CRITICAL' || normalizedType.includes('SECURITY')) return false;
-
-  const prefs = await loadPreferences(recipientType, recipientId);
+): boolean {
+  if (priority === 'CRITICAL' || type.toUpperCase().includes('SECURITY')) return false;
   if (prefs.enabled === false) return true;
 
   const candidates = new Set<string>();
@@ -240,12 +255,17 @@ async function isNotificationSuppressed(
     candidates.add(`${key}s`);
     candidates.add(`new${key}s`);
   }
-  for (const key of candidates) {
-    if (Object.prototype.hasOwnProperty.call(prefs, key) && prefs[key] === false) {
-      return true;
-    }
-  }
-  return false;
+  return Object.entries(prefs).some(([key, value]) => value === false && candidates.has(normalizePreferenceKey(key)));
+}
+
+async function isNotificationSuppressed(
+  recipientType: NotificationRecipientType,
+  recipientId: string,
+  type: string,
+  category: string | null | undefined,
+  priority: string,
+): Promise<boolean> {
+  return isSuppressedBy(await loadPreferences(recipientType, recipientId), type, category, priority);
 }
 
 export async function createNotification(payload: z.infer<typeof notificationSchema>) {
@@ -339,28 +359,48 @@ function mapCampaign(row: Record<string, any>) {
 const CAMPAIGN_SELECT = `SELECT c.*, (SELECT COUNT(*)::int FROM notifications n
     WHERE n.metadata->>'campaignId' = c.id::text AND n.is_read) AS read_count FROM notification_campaigns c`;
 
+const BATCH_SIZE = 500;
+
 /** Stores one in-app notification per recipient who has not opted out. Email, SMS and push have no adapter yet. */
 async function deliverCampaign(client: any, campaign: Record<string, any>) {
   const stats = campaign.stats ?? {};
   const { recipients } = await resolveAudience(String(campaign.audience).split(','), stats.recipientIds, undefined);
   const type = String(stats.type ?? 'BROADCAST').slice(0, 80);
   let sent = 0;
-  for (const recipient of recipients) {
-    if (await isNotificationSuppressed(recipient.type, recipient.id, type, campaign.category, 'NORMAL')) continue;
-    const userId = recipient.type === 'USER' && isUuid(recipient.id) ? recipient.id : null;
+  for (let start = 0; start < recipients.length; start += BATCH_SIZE) {
+    const batch = recipients.slice(start, start + BATCH_SIZE);
+    const saved = await client.query(
+      `SELECT recipient_type, recipient_id::text AS recipient_id, preferences FROM notification_preferences
+       WHERE recipient_id::text = ANY($1::text[])`,
+      [batch.map((r) => r.id)],
+    );
+    const byRecipient = new Map<string, Record<string, unknown>>(
+      saved.rows.map((row: any) => [`${row.recipient_type}:${row.recipient_id}`, row.preferences ?? {}]));
+    const wanted: typeof batch = [];
+    for (const recipient of batch) {
+      // Nutritionists may keep preferences on their profile, so they are looked up one by one.
+      const prefs = byRecipient.get(`${recipient.type}:${recipient.id}`)
+        ?? (recipient.type === 'NUTRITIONIST' ? await loadPreferences(recipient.type, recipient.id) : {});
+      if (!isSuppressedBy(prefs, type, campaign.category, 'NORMAL')) wanted.push(recipient);
+    }
+    if (!wanted.length) continue;
     await client.query(
       `INSERT INTO notifications
          (recipient_type, recipient_id, user_id, type, title, message, link, category, priority, metadata, is_read)
-       VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, 'NORMAL', $9::jsonb, FALSE)`,
-      [recipient.type, recipient.id, userId, type, campaign.title, campaign.message, stats.link ?? null,
-        campaign.category, JSON.stringify({ campaignId: campaign.id })],
+       SELECT t.kind, t.rid, t.uid, $4, $5, $6, $7, $8, 'NORMAL', $9::jsonb, FALSE
+       FROM unnest($1::text[], $2::text[], $3::uuid[]) AS t(kind, rid, uid)`,
+      [wanted.map((r) => r.type), wanted.map((r) => r.id),
+        wanted.map((r) => (r.type === 'USER' && isUuid(r.id) ? r.id : null)),
+        type, campaign.title, campaign.message, stats.link ?? null, campaign.category,
+        JSON.stringify({ campaignId: campaign.id })],
     );
-    sent += 1;
+    sent += wanted.length;
   }
   await client.query(
     `UPDATE notification_campaigns SET status = 'SENT', sent_at = NOW(), updated_at = NOW(), stats = $2::jsonb WHERE id = $1`,
     [campaign.id, JSON.stringify({ ...stats, target: recipients.length, sent, delivered: sent,
-      skipped: recipients.length - sent, failed: 0 })],
+      skipped: recipients.length - sent, failed: 0,
+      channels: dispatchChannels(campaign.channels ?? []) })],
   );
 }
 
@@ -519,7 +559,7 @@ export function createUserRouter(): express.Router {
     asyncHandler(async (req, res) => {
       const auth = getAuth(req);
       const prefs = await loadPreferences('USER', auth.userId);
-      sendOk(res, { preferences: prefs });
+      sendOk(res, { preferences: { ...PREFERENCE_DEFAULTS, ...prefs } });
     }),
   );
 
@@ -644,7 +684,7 @@ export function createProviderRouter(recipientType: NotificationRecipientType, r
     asyncHandler(async (req, res) => {
       const ids = await recipientIdsForRequest(req);
       const prefs = await loadPreferences(recipientType, ids[0] ?? getAuth(req).userId);
-      sendOk(res, { preferences: prefs });
+      sendOk(res, { preferences: { ...PREFERENCE_DEFAULTS, ...prefs } });
     }),
   );
 
@@ -704,6 +744,9 @@ export function createProviderRouter(recipientType: NotificationRecipientType, r
 export function createAdminRouter(): express.Router {
   const router = express.Router();
   router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'), requireActiveSession);
+  router.use('/content', requirePermission('content:write'));
+  router.use('/notifications', (req, res, next) =>
+    requirePermission(...(req.method === 'GET' ? ['notifications:read', 'notifications:broadcast'] : ['notifications:broadcast']))(req, res, next));
 
   router.get(
     '/notifications',
@@ -746,7 +789,19 @@ export function createAdminRouter(): express.Router {
       if (!isUuid(req.params.id)) throw badRequest('Invalid notification campaign id.');
       const row = await db.one(`${CAMPAIGN_SELECT} WHERE c.id = $1`, [req.params.id]);
       if (!row) throw notFound('Notification campaign not found.');
-      sendRaw(res, mapCampaign(row));
+      // Ids and read state only: no names or contact details.
+      const sample = await db.many(
+        `SELECT recipient_type AS "recipientType", recipient_id AS "recipientId", is_read AS "isRead"
+         FROM notifications WHERE metadata->>'campaignId' = $1 ORDER BY created_at LIMIT 20`,
+        [req.params.id],
+      );
+      sendRaw(res, {
+        ...mapCampaign(row),
+        skippedCount: Number(row.stats?.skipped ?? 0),
+        failedCount: Number(row.stats?.failed ?? 0),
+        channelStatus: row.stats?.channels ?? {},
+        recipientSample: sample,
+      });
     }),
   );
 
@@ -820,11 +875,11 @@ export function createAdminRouter(): express.Router {
 
   router.get(
     '/content/banners',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
       const rows = await db.many(`SELECT * FROM banners ORDER BY display_order ASC, priority DESC, created_at DESC`);
       sendRaw(
         res,
-        rows.map((row) => ({
+        filterList(req, res, rows.map((row) => ({
           id: row.id,
           title: row.title,
           subtitle: row.subtitle ?? '',
@@ -835,7 +890,7 @@ export function createAdminRouter(): express.Router {
           priority: Number(row.priority ?? 0),
           startDate: iso(row.start_date),
           endDate: iso(row.end_date),
-        })),
+        }))),
       );
     }),
   );
@@ -882,6 +937,12 @@ export function createAdminRouter(): express.Router {
       );
     }),
   );
+
+  // PATCH behaves like PUT: both accept partial changes.
+  router.patch('/content/banners/:id', (req, _res, next) => {
+    req.method = 'PUT';
+    next();
+  });
 
   router.put(
     '/content/banners/:id',
@@ -951,9 +1012,9 @@ export function createAdminRouter(): express.Router {
 
   router.get(
     '/content/faqs',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
       const rows = await db.many(`SELECT * FROM faqs ORDER BY display_order ASC, created_at DESC`);
-      sendRaw(res, rows.map(mapFaq));
+      sendRaw(res, filterList(req, res, rows.map(mapFaq)));
     }),
   );
 
@@ -1025,9 +1086,9 @@ export function createAdminRouter(): express.Router {
 
   router.get(
     '/content/announcements',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
       const rows = await db.many(`SELECT * FROM announcements ORDER BY created_at DESC`);
-      sendRaw(res, rows.map(mapAnnouncement));
+      sendRaw(res, filterList(req, res, rows.map(mapAnnouncement)));
     }),
   );
 

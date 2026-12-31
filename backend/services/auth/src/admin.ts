@@ -9,7 +9,7 @@ import {
 } from '@nutrivedha/shared';
 
 const SYSTEM_ROLES = ['USER', 'DOCTOR', 'NUTRITIONIST', 'TRAINER', 'FARMER', 'DELIVERYPARTNER', 'ADMIN'];
-const ADMIN_ROLES = ['SUPER_ADMIN', 'SYSTEM_OPERATOR', 'CONTENT_MANAGER', 'SUPPORT_AGENT', 'COMPLIANCE_OFFICER', 'ADMIN'];
+const ADMIN_ROLES = ['SUPER_ADMIN', 'SYSTEM_OPERATOR', 'CONTENT_MANAGER', 'SUPPORT_AGENT', 'SUPPORT_SPECIALIST', 'COMPLIANCE_OFFICER', 'ADMIN'];
 const isSuper = (role: string) => role.replace(/_/g, '').toUpperCase() === 'SUPERADMIN';
 const SUPER_SQL = `UPPER(REPLACE(role, '_', '')) = 'SUPERADMIN'`;
 const uuid = z.guid();

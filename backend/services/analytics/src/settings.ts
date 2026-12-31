@@ -1,7 +1,7 @@
 // ST1, ST3, ST4, ST5: general settings, fluid themes, security policy and notification settings.
 import { Request, Router } from 'express';
 import { z } from 'zod';
-import { asyncHandler, audit, badRequest, db, getAuth, notFound, requireRole, sendRaw } from '@nutrivedha/shared';
+import { asyncHandler, audit, badRequest, db, forbidden, getAuth, notFound, requireRole, sendRaw } from '@nutrivedha/shared';
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -136,6 +136,14 @@ export function createSettingsRouter(): Router {
     const input = parse(generalSchema, body);
     const extra = parse(z.object({ registrationAllowed: z.boolean(), sessionTimeoutMinutes: z.number().int().min(5).max(1440),
       maxFailedLogins: z.number().int().min(3).max(20), mfaRequiredForAdmins: z.literal(false, 'MFA is not implemented yet.') }).partial(), body);
+    // Sign-in rules are part of the security policy: only a super administrator may change them.
+    const rules = await securityPolicy();
+    const changesSecurity =
+      (extra.sessionTimeoutMinutes !== undefined && extra.sessionTimeoutMinutes !== rules.sessionTimeoutMinutes) ||
+      (extra.maxFailedLogins !== undefined && extra.maxFailedLogins !== rules.maxLoginAttempts);
+    if (changesSecurity && !['SUPER_ADMIN', 'SUPERADMIN'].includes(getAuth(req).role)) {
+      throw forbidden('Only a super administrator can change sign-in security settings.');
+    }
     const current = await read('platform.general', GENERAL_DEFAULTS);
     await write('platform.general', { ...current, ...input, featureFlags: { ...current.featureFlags, ...input.featureFlags } });
     if (extra.registrationAllowed !== undefined) await write('platform.registration_open', extra.registrationAllowed);

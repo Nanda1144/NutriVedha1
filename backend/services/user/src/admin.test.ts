@@ -1,6 +1,6 @@
 // Integration tests: need the local database (npm run db:up) and the root .env.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import jwt from 'jsonwebtoken';
@@ -61,4 +61,18 @@ test('AA7: list, suspend and review deletion', async () => {
   assert.equal((await call('PATCH', `/users/${id}/status`, { status: 'ACTIVE', reason: 'testing' })).status, 409);
   const history = await db.many(`SELECT 1 FROM user_status_history WHERE user_id = $1`, [id]);
   assert.equal(history.length, 6);
+});
+
+test('an admin role without permissions cannot read users', async () => {
+  const adminId = randomUUID();
+  const jti = randomUUID();
+  await db.query(
+    `INSERT INTO admin_accounts (id, username, email, password_hash, display_name, role)
+     VALUES ($1, $2, $2, 'x', 'Content', 'CONTENT_MANAGER')`, [adminId, `${adminId}@test.local`]);
+  await db.query(`INSERT INTO refresh_tokens (admin_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '1 hour')`,
+    [adminId, createHash('sha256').update(jti).digest('hex')]);
+  const token = jwt.sign({ sub: adminId, role: 'ADMIN', typ: 'admin_session', jti }, process.env.JWT_SECRET!);
+  const res = await fetch(`${base}/api/v1/admin/users`, { headers: { authorization: `Bearer ${token}` } });
+  await db.query(`DELETE FROM admin_accounts WHERE id = $1`, [adminId]);
+  assert.equal(res.status, 403);
 });

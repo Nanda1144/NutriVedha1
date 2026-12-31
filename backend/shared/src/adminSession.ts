@@ -34,7 +34,8 @@ export function requireActiveSession(req: AuthedRequest, _res: Response, next: N
       }
       const isSuper = row.role.replace(/_/g, '').toUpperCase() === 'SUPERADMIN';
       req.auth.role = isSuper ? 'SUPER_ADMIN' : 'ADMIN';
-      req.auth.permissions = isSuper ? ['*'] : row.permissions;
+      // An empty list means "full access" to requirePermission, so a role without permissions gets a placeholder.
+      req.auth.permissions = isSuper ? ['*'] : row.permissions.length ? row.permissions : ['none'];
       next();
     })
     .catch(next);
