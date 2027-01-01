@@ -56,3 +56,26 @@ tmp/
 .~lock.*#
 ~$*
 *.new.xlsx
+# local scratch files
+reserch/
+*
+#local scratch files
+nutrivedha_IOT_integration/
+*
+
+# IoT integration and member task details (local only, do not push)
+docs/iot-integration/
+docs/task-management/
+members-tasks.md
+MEMBER_2_CHECKLIST.md
+healthcare_iot_engineering_prompt.md
+nutrivedha_IOT_integration/
+nutrivedha_IOT_integration.docx
+nutrivedha_IOT_integration.pdf
+nutrivedha_IOT_integration_landscape.pdf
+
+# keep the proposed system documentation
+!docs/
+!docs/proposed-system/
+!docs/proposed-system/**
+
