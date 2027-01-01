@@ -16,6 +16,8 @@ services:
       - ../database/schema/initial_schema.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ../database/migrations/001_identity_and_user.sql:/docker-entrypoint-initdb.d/02_migration_001.sql:ro
       - ../database/migrations/002_clinical_and_nutrition.sql:/docker-entrypoint-initdb.d/02_migration_002.sql:ro
+      - ../database/migrations/003_fitness_and_commerce.sql:/docker-entrypoint-initdb.d/03_migration_003.sql:ro
+      - ../database/migrations/015_fitness_partner.sql:/docker-entrypoint-initdb.d/15_migration_015.sql:ro
       - ../database/migrations/004_platform_ops.sql:/docker-entrypoint-initdb.d/03_migration_004.sql:ro
       - ../database/migrations/005_ai_requests_conversation.sql:/docker-entrypoint-initdb.d/04_migration_005.sql:ro
       - ../database/migrations/006_medical_envelope_encryption.sql:/docker-entrypoint-initdb.d/05_migration_006.sql:ro

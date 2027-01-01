@@ -14,8 +14,7 @@ const BLOCKED_PROVIDER = ['SUSPENDED', 'INACTIVE', 'REJECTED'];
 const PROVIDERS = {
   doctor: { role: 'Doctor', table: 'doctor_profiles' },
   nutritionist: { role: 'Nutritionist', table: 'nutritionist_profiles' },
-  // No fitness partner profile table exists yet, so there is no approval status to check.
-  'fitness-partner': { role: 'Trainer', table: null },
+  'fitness-partner': { role: 'Trainer', table: 'fitness_partner_profiles' },
 } as const;
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -166,7 +165,8 @@ export function createIdentityRouter(): Router {
   }));
 
   async function providerStatus(table: string, userId: string): Promise<string> {
-    const row: any = await db.one(`SELECT verification_status AS status FROM ${table} WHERE user_id = $1`, [userId]);
+    const column = table === 'fitness_partner_profiles' ? 'status' : 'verification_status';
+    const row: any = await db.one(`SELECT ${column} AS status FROM ${table} WHERE user_id = $1`, [userId]);
     return row?.status ?? 'NOT_SUBMITTED';
   }
 
@@ -325,10 +325,11 @@ export function createInternalRouter(): Router {
     const row: any = sid.success ? await db.one(
       `SELECT u.is_active AND u.deleted_at IS NULL AND u.deletion_requested_at IS NULL
               AND (NOT t.is_revoked OR t.rotated_at IS NOT NULL)
-              AND COALESCE(d.verification_status, n.verification_status, '') <> ALL($2::text[]) AS active
+              AND COALESCE(d.verification_status, n.verification_status, f.status, '') <> ALL($2::text[]) AS active
          FROM refresh_tokens t JOIN users u ON u.id = t.user_id
          LEFT JOIN doctor_profiles d ON d.user_id = u.id
          LEFT JOIN nutritionist_profiles n ON n.user_id = u.id
+         LEFT JOIN fitness_partner_profiles f ON f.user_id = u.id
         WHERE t.id = $1`, [sid.data, BLOCKED_PROVIDER]) : null;
     sendOk(res, { active: Boolean(row?.active) });
   }));

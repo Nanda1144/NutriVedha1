@@ -170,6 +170,7 @@ function isPublicRoute(method: string, rawPath: string): boolean {
     if (path === '/api/v1/telemedicine/doctors' || path.startsWith('/api/v1/telemedicine/doctors/')) {
       return true;
     }
+    if (path === '/api/v1/marketplace/categories') return true;
     if (path === '/api/v1/marketplace/products' || path.startsWith('/api/v1/marketplace/products/')) {
       return true;
     }
@@ -187,6 +188,7 @@ function isPublicRoute(method: string, rawPath: string): boolean {
     '/api/v1/auth/doctor/login',
     '/api/v1/auth/nutritionist/login',
     '/api/v1/auth/fitness-partner/login',
+    '/api/v1/fitness-partner/register',
     '/api/v1/admin/auth/login',
     '/api/v1/admin/auth/refresh',
   ];
@@ -429,6 +431,7 @@ function createApp(): express.Express {
       '/api/v1/auth/doctor/login',
       '/api/v1/auth/nutritionist/login',
       '/api/v1/auth/fitness-partner/login',
+      '/api/v1/fitness-partner/register',
       '/api/v1/admin/auth/login',
       '/api/v1/admin/auth/refresh',
     ],
