@@ -1,30 +1,14 @@
-import express, { Request, Response } from 'express';
-import helmet from 'helmet';
-import cors from 'cors';
-import dotenv from 'dotenv';
+import { logger, registerGracefulShutdown } from '@nutrivedha/shared';
+import { config } from './config/env.js';
+import { createApp } from './app.js';
 
-dotenv.config();
+process.env.SERVICE_NAME = process.env.SERVICE_NAME || config.serviceName;
 
-const app = express();
-const PORT = process.env.PORT || 3002;
-
-app.use(helmet());
-app.use(cors());
-app.use(express.json());
-
-// Standard Health Check Endpoint
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({
-    service: 'user',
-    status: 'UP',
-    port: PORT,
-    timestamp: new Date().toISOString(),
-    uptimeSeconds: Math.floor(process.uptime()),
-  });
+const server = createApp().listen(config.port, () => {
+  logger.info('service listening', { port: config.port, service: config.serviceName });
 });
-
-app.listen(PORT, () => {
-  console.log(`[NutriVedha user Service] Listening on port ${PORT}`);
+server.on('error', (error: Error) => {
+  logger.error('HTTP server error', { service: config.serviceName, error: error.message });
+  process.exit(1);
 });
-
-export default app;
+registerGracefulShutdown(server, config.serviceName);

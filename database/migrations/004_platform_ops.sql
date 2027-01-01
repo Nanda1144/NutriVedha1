@@ -337,3 +337,76 @@ ON CONFLICT (id) DO NOTHING;
 -- DROP FUNCTION IF EXISTS prevent_audit_log_mutation();
 -- ALTER TABLE notifications DROP COLUMN IF EXISTS metadata, ...;
 -- DROP TABLE IF EXISTS notification_campaigns, notification_preferences, banners, faqs, announcements, maintenance_settings;
+
+-- -----------------------------------------------------------------------------
+-- Service monitoring history (MO1, MO3). Safe to run again.
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS service_health_checks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    service_id VARCHAR(50) NOT NULL,
+    status VARCHAR(10) NOT NULL CHECK (status IN ('HEALTHY','DEGRADED','DOWN')),
+    response_time_ms INTEGER NOT NULL CHECK (response_time_ms >= 0),
+    version VARCHAR(30),
+    uptime_seconds BIGINT,
+    database_status VARCHAR(10),
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_service_health_checks_history
+  ON service_health_checks(service_id, checked_at DESC);
+
+-- -----------------------------------------------------------------------------
+-- Admin authentication and governance (AA1-AA7), security policy, themes (ST3, ST4).
+-- Adds columns to identity tables (Member 1). Safe to run again.
+-- -----------------------------------------------------------------------------
+ALTER TABLE admin_accounts
+  ADD COLUMN IF NOT EXISTS failed_attempts INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS invite_token_hash VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS invite_expires_at TIMESTAMPTZ;
+ALTER TABLE refresh_tokens
+  ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64),
+  ADD COLUMN IF NOT EXISTS user_agent TEXT,
+  ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS deletion_reason TEXT,
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS security_policies (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  min_password_length INTEGER NOT NULL DEFAULT 8 CHECK (min_password_length BETWEEN 8 AND 64),
+  require_complexity BOOLEAN NOT NULL DEFAULT TRUE,
+  max_login_attempts INTEGER NOT NULL DEFAULT 5 CHECK (max_login_attempts BETWEEN 3 AND 20),
+  lockout_minutes INTEGER NOT NULL DEFAULT 15 CHECK (lockout_minutes BETWEEN 1 AND 1440),
+  session_timeout_minutes INTEGER NOT NULL DEFAULT 60 CHECK (session_timeout_minutes BETWEEN 5 AND 1440),
+  updated_by UUID,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO security_policies (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS fluid_themes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name VARCHAR(100) UNIQUE NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  config JSONB NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fluid_themes_default ON fluid_themes(is_default) WHERE is_default;
+
+INSERT INTO fluid_themes (name, description, config, is_default)
+SELECT name, description, config, is_default FROM jsonb_to_recordset($themes$[{"name":"Dark Electric Fluid Default","description":"High-intensity liquid smoke + cursor trails & autonomous glow across all 5 dark pages.","config":{"version":4,"enabled":true,"mode":"cursor_and_auto","cursorRainbow":false,"flowSpeed":0.36,"fluidIntensity":0.504,"curlStrength":17.28,"splashForce":0.648,"dyeDissipation":2.6,"velocityDissipation":1.4,"updatedAt":"2026-12-06T00:00:00Z","pages":{"home":{"key":"home","label":"Home","tagline":"Electric Wellness","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"about":{"key":"about","label":"About","tagline":"Creative Trust","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"services":{"key":"services","label":"Services","tagline":"Healthcare Technology","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"developers":{"key":"developers","label":"Developers","tagline":"Innovation","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"contact":{"key":"contact","label":"Contact","tagline":"Warm Connection","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"}}},"is_default":true},{"name":"Calm Obsidian Glow","description":"Softer diffusion & slower swirl velocity for delicate low-glare reading.","config":{"version":4,"enabled":true,"mode":"cursor_and_auto","cursorRainbow":true,"flowSpeed":0.65,"fluidIntensity":0.68,"curlStrength":22,"splashForce":0.9,"dyeDissipation":2.6,"velocityDissipation":1.4,"updatedAt":"2026-12-06T00:00:00Z","pages":{"home":{"key":"home","label":"Home","tagline":"Electric Wellness","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"about":{"key":"about","label":"About","tagline":"Creative Trust","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"services":{"key":"services","label":"Services","tagline":"Healthcare Technology","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"developers":{"key":"developers","label":"Developers","tagline":"Innovation","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"contact":{"key":"contact","label":"Contact","tagline":"Warm Connection","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"}}},"is_default":false},{"name":"Interactive Cursor Only","description":"Clean obsidian backdrop; fluid responds solely to mouse trails and click bursts.","config":{"version":4,"enabled":true,"mode":"cursor_only","cursorRainbow":true,"flowSpeed":1,"fluidIntensity":0.98,"curlStrength":36,"splashForce":1.35,"dyeDissipation":2.6,"velocityDissipation":1.4,"updatedAt":"2026-12-06T00:00:00Z","pages":{"home":{"key":"home","label":"Home","tagline":"Electric Wellness","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"about":{"key":"about","label":"About","tagline":"Creative Trust","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"services":{"key":"services","label":"Services","tagline":"Healthcare Technology","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"developers":{"key":"developers","label":"Developers","tagline":"Innovation","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"contact":{"key":"contact","label":"Contact","tagline":"Warm Connection","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"}}},"is_default":false},{"name":"High-Velocity Prism Vortex","description":"Maximum curl vorticity & vibrant rainbow smoke dispersion on rapid sweeps.","config":{"version":4,"enabled":true,"mode":"cursor_and_auto","cursorRainbow":true,"flowSpeed":1.3,"fluidIntensity":1.15,"curlStrength":44,"splashForce":1.5,"dyeDissipation":2.6,"velocityDissipation":1.4,"updatedAt":"2026-12-06T00:00:00Z","pages":{"home":{"key":"home","label":"Home","tagline":"Electric Wellness","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"about":{"key":"about","label":"About","tagline":"Creative Trust","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"services":{"key":"services","label":"Services","tagline":"Healthcare Technology","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"developers":{"key":"developers","label":"Developers","tagline":"Innovation","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"},"contact":{"key":"contact","label":"Contact","tagline":"Warm Connection","enabled":true,"palette":["#2583FF","#00E5FF","#8855FF","#00E6B8"],"paletteNames":["Electric Blue","Cyan","Violet","Mint"],"bgPrimary":"#080B12","bgSecondary":"#0D1220","surfaceDark":"#111827","navbarBg":"#080B12","navbarBorder":"#1E293B","navbarText":"#F8FAFC","navbarAccent":"#00E5FF","navbarCtaBg":"#00E5FF","navbarCtaText":"#080B12"}}},"is_default":false}]$themes$::jsonb)
+  AS t(name text, description text, config jsonb, is_default boolean)
+WHERE NOT EXISTS (SELECT 1 FROM fluid_themes);
+
+-- Permission for banners, FAQs and announcements (the code the Admin frontend uses).
+INSERT INTO permissions (code, description) VALUES ('content:write', 'Manage banners, FAQs and announcements')
+ON CONFLICT (code) DO NOTHING;
+INSERT INTO roles (name, description) VALUES ('CONTENT_MANAGER', 'Manages content and announcements')
+ON CONFLICT (name) DO NOTHING;
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r JOIN permissions p
+    ON (r.name = 'Admin' AND p.code = 'content:write')
+    OR (r.name = 'CONTENT_MANAGER' AND p.code IN ('content:write', 'notifications:broadcast'))
+ON CONFLICT DO NOTHING;

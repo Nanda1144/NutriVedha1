@@ -14,14 +14,34 @@ import {
   parsePagination,
   requestIdMiddleware,
   requestLoggerMiddleware,
+  requireActiveSession,
   requireAuth,
   requireInternal,
+  requirePermission,
   requireRole,
   sendCreated,
   sendOk,
   sendRaw,
 } from '@nutrivedha/shared';
 import { config } from './config/env.js';
+import { createDashboardRouter } from './dashboard.js';
+import { createMonitoringRouter } from './monitoring.js';
+import { createSettingsRouter } from './settings.js';
+
+const SENSITIVE_KEY = /pass(word)?|token|secret|otp|authorization|cookie|diagnos|medical|prescription|report(content|text|data)/i;
+
+/** AU1/AU3: hides sensitive values and caps stored metadata at about 4 KB. */
+export function cleanMetadata(input: Record<string, unknown> | undefined): Record<string, unknown> {
+  const clean = (value: unknown, depth: number): unknown => {
+    if (depth > 4) return '[trimmed]';
+    if (Array.isArray(value)) return value.slice(0, 50).map((item) => clean(item, depth + 1));
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+      [key, SENSITIVE_KEY.test(key) ? '[redacted]' : clean(item, depth + 1)]));
+  };
+  const result = clean(input ?? {}, 0) as Record<string, unknown>;
+  return JSON.stringify(result).length > 4096 ? { truncated: true } : result;
+}
 
 const auditSchema = z.object({
   actorId: z.string().trim().min(1),
@@ -131,7 +151,7 @@ export function createInternalRouter(): express.Router {
           payload.action.slice(0, 100),
           payload.targetType.slice(0, 100),
           payload.targetId !== undefined && payload.targetId !== null ? String(payload.targetId) : null,
-          JSON.stringify(payload.metadata ?? {}),
+          JSON.stringify(cleanMetadata(payload.metadata)),
           payload.actorRole.slice(0, 50),
           payload.targetType.slice(0, 100),
           payload.description ?? '',
@@ -160,7 +180,7 @@ export function createInternalRouter(): express.Router {
         [
           payload.userId ?? null,
           payload.eventName.slice(0, 100),
-          JSON.stringify(payload.eventData ?? {}),
+          JSON.stringify(cleanMetadata(payload.eventData)),
         ],
       );
       sendCreated(res, { id: row?.id, createdAt: iso(row?.created_at) });
@@ -179,7 +199,17 @@ export function createInternalRouter(): express.Router {
 
 export function createAdminRouter(): express.Router {
   const router = express.Router();
-  router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'));
+  router.use(requireAuth, requireRole('ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'), requireActiveSession);
+  router.use(['/dashboard', '/analytics'], requirePermission('analytics:read'));
+  router.use('/audit-logs', requirePermission('audit:read'));
+  router.use(['/monitoring', '/settings'], (req, res, next) => {
+    const reading = req.method === 'GET';
+    if (reading && req.baseUrl.endsWith('/settings')) next();
+    else requirePermission(reading ? 'analytics:read' : 'settings:write')(req, res, next);
+  });
+  router.use(createDashboardRouter());
+  router.use(createMonitoringRouter());
+  router.use(createSettingsRouter());
 
   router.get(
     '/audit-logs',
